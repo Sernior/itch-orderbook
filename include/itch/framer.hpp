@@ -107,6 +107,16 @@ static_assert(std::sentinel_for<MessageSentinel, MessageIterator>);
 // The messages in `input` as a lazy view: `for (auto msg : messages(input))`,
 // or composed, e.g. `messages(input) | std::views::take(n)`.
 // To learn where iteration stopped, keep the iterator and call `position()`.
+//
+// Performance (256 MiB of 12302019.NASDAQ_ITCH50, Ryzen 5 7600X, -O3 -march=native):
+//   ~7.85 cycles/message (11.3 ms, ~690 M msg/s) with GCC and Clang when counting by type
+//   into memory; 7.5 cycles with a register-only body. Loads hit L1 ~97% (prefetcher).
+// The limit is the format: the next message's position depends on this message's length,
+// so every step waits for an L1 load (~4-5 cycles) + byteswap + add. Estimated floor:
+// ~6-7 cycles (from typical Zen 4 latencies, not demonstrated). Hand-written assembly might
+// gain 1-2 cycles (~15-25% of the framer), but the framer is ~1.4 ns of a ~50-100 ns
+// per-message budget once the book exists.
+// Independent streams (e.g. separate UDP packets) could be interleaved to overlap chains.
 inline std::ranges::subrange<MessageIterator, MessageSentinel>
 messages(std::span<const std::byte> input) {
     return {MessageIterator{input}, MessageSentinel{}};
