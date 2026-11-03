@@ -66,3 +66,18 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Markdown: ignore everything, whitelist what belongs in the repo
+*.md
+!README.md
+
+# Claude context (CLAUDE.md is covered by *.md above)
+.claude/
+
+# Protocol specification (link it from the README instead)
+NQTVITCHspecification.pdf
+
+# ITCH data files (several GB)
+data/
+*.gz
+*NASDAQ_ITCH50*
