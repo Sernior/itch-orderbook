@@ -20,8 +20,13 @@ namespace itch::framer {
 // Measured on 256 MiB of 12302019.NASDAQ_ITCH50 (Ryzen 5 7600X, -O3 -march=native):
 //   GCC 13:   frame 12.8 ms (8.8 cycles/msg), messages() 11.3 ms (7.9 cycles/msg)
 //   Clang 18: frame 11.3 ms,                  messages() 11.3 ms
-// GCC's frame loop runs fewer instructions per message but one more cycle (lower IPC);
-// not caused by benchmark order, cache warm-up, loop alignment or branch misses.
+// GCC's frame loop runs fewer instructions per message but one more cycle (lower IPC).
+// Ruled out: benchmark order, cache warm-up, loop alignment, branch misses (0.3%),
+// front-end stalls (2%), movbe (same with -mno-movbe), the counter store (same with a
+// register sum). Both loops have the same data flow; GCC only rotates the loop differently
+// (frame closes on `len != 0`, messages() on the bounds check). Both are back-end bound
+// waiting on the length load, and frame waits one cycle more. llvm-mca's Zen 4 model
+// predicts the opposite, so the cause is a hardware detail it does not capture.
 // messages() is never slower and composes with std::views, so use it instead.
 template <std::invocable<std::span<const std::byte>> T>
 [[deprecated("use itch::framer::messages(); frame() is kept only as a benchmark baseline")]]
