@@ -1,0 +1,47 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build/${presetName}"
+    },
+    {
+      "name": "asan",
+      "hidden": true,
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -D_GLIBCXX_ASSERTIONS",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "ITCH_BUILD_TESTS": "ON",
+        "ITCH_BUILD_BENCH": "OFF"
+      }
+    },
+    {
+      "name": "release",
+      "hidden": true,
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_FLAGS": "-g -march=native",
+        "ITCH_BUILD_TESTS": "OFF",
+        "ITCH_BUILD_BENCH": "ON"
+      }
+    },
+    { "name": "gcc-asan",      "inherits": "asan",    "cacheVariables": { "CMAKE_CXX_COMPILER": "g++" } },
+    { "name": "clang-asan",    "inherits": "asan",    "cacheVariables": { "CMAKE_CXX_COMPILER": "clang++" } },
+    { "name": "gcc-release",   "inherits": "release", "cacheVariables": { "CMAKE_CXX_COMPILER": "g++" } },
+    { "name": "clang-release", "inherits": "release", "cacheVariables": { "CMAKE_CXX_COMPILER": "clang++" } }
+  ],
+  "buildPresets": [
+    { "name": "gcc-asan",      "configurePreset": "gcc-asan" },
+    { "name": "clang-asan",    "configurePreset": "clang-asan" },
+    { "name": "gcc-release",   "configurePreset": "gcc-release" },
+    { "name": "clang-release", "configurePreset": "clang-release" }
+  ],
+  "testPresets": [
+    { "name": "gcc-asan",   "configurePreset": "gcc-asan",   "output": { "outputOnFailure": true } },
+    { "name": "clang-asan", "configurePreset": "clang-asan", "output": { "outputOnFailure": true } }
+  ]
+}
