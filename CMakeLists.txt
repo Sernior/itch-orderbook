@@ -18,9 +18,9 @@ add_library(itch INTERFACE)
 target_include_directories(itch INTERFACE ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(itch INTERFACE itch_warnings)
 
-# Programs (file reader, counters, replay) go in src/, e.g.:
-# add_executable(itch_count src/itch_count.cpp)
-# target_link_libraries(itch_count PRIVATE itch)
+# Programs (file reader, counters, replay) go in src/.
+add_executable(itch_count src/itch_count.cpp)
+target_link_libraries(itch_count PRIVATE itch)
 
 include(FetchContent)
 
