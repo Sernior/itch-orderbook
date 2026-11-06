@@ -1,5 +1,5 @@
 #pragma once
-
+#include <cassert>
 #include <bit>
 #include <concepts>
 #include <cstddef>
@@ -63,6 +63,7 @@ public:
     value_type operator*() const { return input_.subspan(pos_ + 2, len_); }
 
     MessageIterator& operator++() {
+        assert(len_ != 0);
         pos_ += 2 + len_;
         load();
         return *this;
@@ -107,6 +108,13 @@ static_assert(std::sentinel_for<MessageSentinel, MessageIterator>);
 // The messages in `input` as a lazy view: `for (auto msg : messages(input))`,
 // or composed, e.g. `messages(input) | std::views::take(n)`.
 // To learn where iteration stopped, keep the iterator and call `position()`.
+//
+// Contract: incrementing or dereferencing the end iterator is undefined behaviour.
+// load() relies on pos_ <= size so that `size - pos_` cannot wrap. One ++ too many breaks
+// that: the check passes, memcpy reads past the input and the iterator can come back to life.
+// Debug builds assert in operator++; Release does not check, for performance. A range-for
+// never does this, and `pos_ + 2 > size` would remove the wrap at a cost measured on a full
+// day with itch_count: GCC 0.376 -> 0.437 s (+16%), Clang 0.382 -> 0.407 s (+7%).
 //
 // Performance (256 MiB of 12302019.NASDAQ_ITCH50, Ryzen 5 7600X, -O3 -march=native):
 //   ~7.85 cycles/message (11.3 ms, ~690 M msg/s) with GCC and Clang when counting by type
