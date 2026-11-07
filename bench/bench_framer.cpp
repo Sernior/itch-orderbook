@@ -43,9 +43,7 @@ inline void count(Counts& counts, std::span<const std::byte> msg) {
     ++counts[std::to_integer<unsigned char>(msg[0])];
 }
 
-// frame() is deprecated on purpose: this benchmark is the reason it still exists.
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+// baseline::frame() exists for this benchmark: the push-style reference for messages().
 void BM_FrameCallback(benchmark::State& state) {
     const std::span<const std::byte> in{input()};
     if (in.empty()) {
@@ -54,13 +52,14 @@ void BM_FrameCallback(benchmark::State& state) {
     }
     for (auto _ : state) {
         Counts counts{};
-        itch::framer::frame(in, [&](std::span<const std::byte> msg) { count(counts, msg); });
+        itch::framer::baseline::frame(in, [&](std::span<const std::byte> msg) {
+            count(counts, msg);
+        });
         benchmark::DoNotOptimize(counts);
     }
     state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(message_count(in)));
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(in.size()));
 }
-#pragma GCC diagnostic pop
 
 void BM_MessagesRangeFor(benchmark::State& state) {
     const std::span<const std::byte> in{input()};

@@ -72,6 +72,7 @@ Testing/
 # Markdown: ignore everything, whitelist what belongs in the repo
 *.md
 !README.md
+!docs/*.md
 
 # Claude context (CLAUDE.md is covered by *.md above)
 .claude/

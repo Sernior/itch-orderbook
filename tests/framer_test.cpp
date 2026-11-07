@@ -163,11 +163,9 @@ TEST(FramerMessages, ComposesWithTake) {
     EXPECT_EQ(n, 1u);
 }
 
-// --- D. frame() stays consistent with messages() --------------------------------
-// frame() is deprecated but still the benchmark baseline, so it must agree.
+// --- D. baseline::frame() stays consistent with messages() ----------------------
+// frame() is the benchmark baseline, so it must agree.
 
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 TEST(FramerMessages, FrameMatchesMessages) {
     Bytes big_endian(2 + 258, std::byte{'x'});
     big_endian[0] = std::byte{0x01};
@@ -188,11 +186,10 @@ TEST(FramerMessages, FrameMatchesMessages) {
         SCOPED_TRACE(i);
         std::size_t n = 0;
         const std::size_t used =
-            itch::framer::frame(inputs[i], [&](std::span<const std::byte>) { ++n; });
+            itch::framer::baseline::frame(inputs[i], [&](std::span<const std::byte>) { ++n; });
         EXPECT_EQ(n, collect(inputs[i]).size());
         EXPECT_EQ(used, consumed(inputs[i]));
     }
 }
-#pragma GCC diagnostic pop
 
 } // namespace
