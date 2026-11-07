@@ -18,7 +18,6 @@
 #include <unistd.h>
 
 int main(int argc, char** argv) {
-    int exit_code = 0;
     if (argc != 2) {
         std::fprintf(stderr, "usage: %s <itch-file>\n", argv[0]);
         return 2;
@@ -28,43 +27,41 @@ int main(int argc, char** argv) {
     const auto fd = ::open(path, O_RDONLY);
     if (fd == -1) {
         std::fprintf(stderr, "itch_count: %s: open failed (%s)\n", path, std::strerror(errno));
-        exit_code = 1;
-        return exit_code;
+        return 1;
     }
     struct stat st;
     if (::fstat(fd, &st) == -1) {
         std::fprintf(stderr, "itch_count: %s: fstat failed (%s)\n", path, std::strerror(errno));
         ::close(fd);
-        exit_code = 1;
-        return exit_code;
+        return 1;
     }
-    const std::size_t size = st.st_size;
-    auto* const data = static_cast<std::byte const *>(::mmap(nullptr, size, PROT_READ, MAP_PRIVATE | MAP_POPULATE, fd, 0));
+    const auto size = static_cast<std::size_t>(st.st_size);
+    const auto* const data = static_cast<const std::byte*>(
+        ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE | MAP_POPULATE, fd, 0));
     if (data == MAP_FAILED) {
         std::fprintf(stderr, "itch_count: %s: mmap failed (%s)\n", path, std::strerror(errno));
         ::close(fd);
-        exit_code = 1;
-        return exit_code;
+        return 1;
     }
-    ::close(fd);
+    ::close(fd); // the mapping keeps its own reference to the file
 
-    const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    const auto start = std::chrono::steady_clock::now();
     std::array<std::size_t, 256> counts{};
     const auto messages = itch::framer::messages(std::span<const std::byte>(data, size));
     auto it = messages.begin();
     for (; it != itch::framer::MessageSentinel{}; ++it) {
-        const auto& message = *it;
-
-        ++counts[static_cast<std::uint8_t>(message[0])];
-
-
+        ++counts[static_cast<std::uint8_t>((*it)[0])];
     }
-    const std::chrono::steady_clock::time_point finish = std::chrono::steady_clock::now();
+    const auto finish = std::chrono::steady_clock::now();
     const std::chrono::duration<double> elapsed_seconds = finish - start;
 
-    const std::size_t remaining = size - it.position(); // <-- Mystery if this is int much slower on GCC it changes the cycle above
+    // std::size_t, not int: size alone is ~8.25e9 on a full day, which overflows int and would
+    // turn a real error into a negative number.
+    int exit_code = 0;
+    const std::size_t remaining = size - it.position();
     if (remaining > 0) {
-        std::fprintf(stderr, "itch_count: %s: %zu bytes remaining after last complete message\n", path, remaining);
+        std::fprintf(stderr, "itch_count: %s: %zu bytes remaining after last complete message\n",
+                     path, remaining);
         exit_code = 1;
     }
 

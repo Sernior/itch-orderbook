@@ -206,6 +206,11 @@ source is the same for both; the `noinline` build moves the loop into a `noinlin
 - 0.368 s is about 22 GB/s and 730 M messages/s.
 - Why pointers are faster was not examined in the assembly.
 
+The `int remaining` experiment of 2026-11-06, repeated with the pointer version (15 interleaved
+runs, loop in `main`, GCC / Clang): `std::size_t` 0.368 / 0.371 s, `int` 0.372 / 0.370 s. The
++17% GCC slowdown is gone; what is left (about 1% with GCC) is within the run-to-run spread.
+`remaining` stays `std::size_t` anyway, for the overflow.
+
 Benchmark, 256 MiB, 5 interleaved rounds of 5 repetitions each, medians:
 
 | | GCC 13 | Clang 18 |
