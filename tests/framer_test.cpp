@@ -192,4 +192,17 @@ TEST(FramerMessages, FrameMatchesMessages) {
     }
 }
 
+TEST(FramerMessagesDeathTest, IncrementingEndAsserts){
+#ifdef NDEBUG
+    GTEST_SKIP() << "This test is only valid in debug builds";
+#endif
+    const Bytes in = bytes({0x00, 0x01, 'S', 0x00, 0x02, 'D', 'E'});
+    auto it = messages(in).begin();
+    while (it != MessageSentinel{}) {
+        ++it;
+    }
+    ASSERT_EQ(it.position(), in.size());
+    EXPECT_DEATH(++it, "incrementing the end iterator");
+}
+
 } // namespace

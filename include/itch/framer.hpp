@@ -51,7 +51,7 @@ public:
     value_type operator*() const { return value_type(current_ + 2, len_); }
 
     MessageIterator& operator++() {
-        assert(len_ != 0);
+        assert(len_ != 0 && "incrementing the end iterator is undefined behaviour");
         current_ += 2 + len_;
         load();
         return *this;
