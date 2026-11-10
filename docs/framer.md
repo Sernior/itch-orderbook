@@ -262,8 +262,29 @@ and moving a pointer past `end_` is already undefined behaviour. The contract an
 `[[deprecated]]`: the namespace already says it is not for production code. It stays because the
 benchmark compares against it and `FrameMatchesMessages` checks that both agree.
 
+## 2026-11-10: read_be
+
+The length prefix is now read with `itch::read_be<std::uint16_t>` (`include/itch/wire.hpp`), which
+swaps bytes only on little-endian hosts. Before, the framer swapped unconditionally: wrong on a
+big-endian host.
+
+Cost for `messages()`: none. Full day, 15 interleaved runs, 0.368-0.370 s before and after, GCC and
+Clang. With GCC the `noinline` loop is identical byte for byte.
+
+Side effect on `baseline::frame()` with GCC (benchmark, 5 interleaved rounds):
+
+| `frame()` | Time |
+|---|---|
+| before (`const std::size_t len`) | 12.84 ms |
+| `read_be`, `const std::size_t len` | 12.84 ms |
+| `read_be`, `std::uint16_t len` | 11.35 ms |
+
+The type of `len` alone closes the GCC gap investigated on 2026-11-03: `frame()` now matches Clang
+(11.4 ms). Why, in the assembly, was not examined.
+
 ## Open questions
 
 - Why the pointer version is faster and more stable (assembly not examined).
+- Why `std::uint16_t len` makes GCC's `frame()` 12% faster than `std::size_t len`.
 - The 6-7 cycle floor is an estimate, not a measurement.
 - Why a page fault maps about 32 pages.

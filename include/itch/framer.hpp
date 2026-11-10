@@ -18,12 +18,12 @@
 // History, measurements and rejected alternatives: docs/framer.md.
 #pragma once
 
-#include <bit>
+#include "itch/wire.hpp"
+
 #include <cassert>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <ranges>
 #include <span>
 
@@ -78,9 +78,7 @@ private:
         if (end_ - current_ < 2) {
             return;
         }
-        std::uint16_t len_be;
-        std::memcpy(&len_be, current_, sizeof len_be);
-        const std::size_t len = std::byteswap(len_be);
+        std::uint16_t const len = read_be<std::uint16_t>(current_);
         // end_ - current_ >= 2 here, so the cast cannot wrap.
         if (static_cast<std::size_t>(end_ - current_ - 2) >= len) {
             len_ = len;
@@ -124,14 +122,12 @@ namespace baseline {
 // Push-style version of messages(): calls `callable` once per message and returns the
 // bytes consumed. Same wire format, same stopping points. messages() is faster with both
 // GCC and Clang (docs/framer.md); this one is the comparison point in bench/bench_framer.cpp.
-template <std::invocable<std::span<const std::byte>> T>
+template <typename T>
+requires std::invocable<T, std::span<const std::byte>>
 std::size_t frame(std::span<const std::byte> input, T&& callable) {
     std::size_t pos = 0;
     while (input.size() - pos >= 2) {
-        std::uint16_t len_be;
-        std::memcpy(&len_be, input.data() + pos, sizeof len_be);
-        const std::size_t len = std::byteswap(len_be);
-
+        std::uint16_t const len = read_be<std::uint16_t>(input.data() + pos);
         if (len == 0 || input.size() - pos - 2 < len) {
             break;
         }

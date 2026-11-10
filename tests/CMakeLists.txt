@@ -11,6 +11,7 @@ include(GoogleTest)
 add_executable(itch_tests
     smoke_test.cpp
     framer_test.cpp
+    wire_test.cpp
 )
 target_link_libraries(itch_tests PRIVATE itch GTest::gtest_main)
 gtest_discover_tests(itch_tests)
