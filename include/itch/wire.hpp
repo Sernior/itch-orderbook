@@ -3,8 +3,9 @@
 // ITCH 5.0 (and its length prefix) stores every integer field in network byte order (big
 // endian). read_be<T> reads one such field at any address, aligned or not, on a host of
 // either endianness. Used by the framer for the length prefix and by the parser for fields.
-// The WireUnsigned concept constrains the template parameter to the types that ITCH uses
-
+// The WireUnsigned concept constrains the template parameter to the types that ITCH uses.
+//
+// Rejected alternatives and why: docs/wire.md.
 #pragma once
 
 #include <bit>
@@ -16,7 +17,8 @@
 namespace itch {
 
 // As per ITCH 5.0, the wire format uses only unsigned integers. This concept is used to constrain
-// the template parameter of read_be<T> to the four unsigned integer types that ITCH uses
+// the template parameter of read_be<T> to the four unsigned integer types that ITCH uses.
+// Not std::unsigned_integral: it also accepts bool and char8_t.
 template <typename T>
 concept WireUnsigned =     std::same_as<T, std::uint8_t>
                         || std::same_as<T, std::uint16_t>

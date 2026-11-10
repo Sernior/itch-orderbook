@@ -38,8 +38,8 @@ TODO
 
 **Code**
 - Template constraints go in a `requires` clause, not in the template parameter list.
-- `const` on everything that does not change, always to the right of what it makes constant
-  (east const): `std::size_t const n`, `std::byte const* const p`.
+- `const` on everything that does not change, except parameters passed by value, always to the
+  right of what it makes constant (east const): `std::size_t const n`, `std::byte const* p`.
 - Lines of at most 100 columns.
 - Wire fields are read with `read_be` (`memcpy`, swap only on little-endian hosts); never
   `reinterpret_cast` a buffer to an integer or a struct.
