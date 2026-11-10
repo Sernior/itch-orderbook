@@ -94,21 +94,38 @@ That led to `BodyOneByteShortStops`.
 
 `itch_count` maps the whole file and counts messages by type. It validates the framer on the full
 file, not just the 256 MiB of the benchmark. The totals match the figures published for this day
-by other open-source ITCH parsers:
+by other open-source ITCH parsers. All 18 types present in the file:
 
-| Type | Count |
-|---|---|
-| A (add order) | 117,145,568 |
-| D (delete) | 114,360,997 |
-| U (replace) | 21,639,067 |
-| E (executed) | 5,722,824 |
-| X (cancel) | 2,787,676 |
-| F (add order with MPID) | 1,485,888 |
-| C (executed with price) | 99,917 |
-| S (system event) | 6 |
-| **Total** | **268,744,780** |
+| Type | Count | Group |
+|---|---|---|
+| A (add order) | 117,145,568 | book |
+| D (order delete) | 114,360,997 | book |
+| U (order replace) | 21,639,067 | book |
+| E (order executed) | 5,722,824 | book |
+| I (net order imbalance indicator, NOII) | 4,024,315 | auctions |
+| X (order cancel) | 2,787,676 | book |
+| F (add order with MPID) | 1,485,888 | book |
+| P (trade, non-cross) | 1,218,602 | trades |
+| L (market participant position) | 215,161 | stock related |
+| C (order executed with price) | 99,917 | book |
+| Q (cross trade) | 17,836 | trades |
+| Y (Reg SHO short sale restriction) | 9,013 | stock related |
+| H (stock trading action) | 8,966 | stock related |
+| R (stock directory) | 8,906 | stock related |
+| J (LULD auction collar) | 34 | stock related |
+| S (system event) | 6 | system |
+| K (IPO quoting period update) | 3 | stock related |
+| V (MWCB decline level) | 1 | stock related |
+| **Total** | **268,744,780** | |
 
-Bytes consumed: 8,251,407,909, the whole file. A and D are 86% of all messages.
+The 7 book types (A, F, E, C, X, D, U) are 263,241,937 messages, 98.0% of the total. A and D
+alone are 86%. Types defined by the spec but absent on this day: W, h, B, N, O.
+
+Bytes consumed: 8,251,407,909, the whole file.
+
+Correction (2026-11-10): the first version of this table listed only the book types and S, under
+the total of all types, so its rows did not sum to the total. Found by the agent that prepared
+the parser handoff; fixed by re-running `itch_count` (same counts as on 2026-11-06).
 
 A bug found in review on the way: `remaining` (bytes left after the last message) was first an
 `int`. On this file `size - position()` is 8.25 billion, which does not fit: it became
