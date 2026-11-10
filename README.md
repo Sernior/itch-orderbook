@@ -37,7 +37,9 @@ TODO
 - Reference implementations kept for benchmarks and tests go in a nested `baseline` namespace.
 
 **Code**
-- Template constraints go in a `requires` clause, not in the template parameter list.
+- Template constraints go in a `requires` clause, not in the template parameter list, without
+  parentheses when the constraint is a single concept: `requires WireUnsigned<T>`.
+- Functions whose result must not be ignored are `[[nodiscard]]`.
 - `const` on everything that does not change, except parameters passed by value, always to the
   right of what it makes constant (east const): `std::size_t const n`, `std::byte const* p`.
 - Lines of at most 100 columns.

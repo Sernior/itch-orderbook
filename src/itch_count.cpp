@@ -36,6 +36,11 @@ int main(int argc, char** argv) {
         return 1;
     }
     auto const size = static_cast<std::size_t>(st.st_size);
+    if (size == 0) { // mmap rejects a zero length with a vague EINVAL
+        std::fprintf(stderr, "itch_count: %s: file is empty\n", path);
+        ::close(fd);
+        return 1;
+    }
     auto const* const data = static_cast<std::byte const*>(
         ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE | MAP_POPULATE, fd, 0));
     if (data == MAP_FAILED) {

@@ -27,8 +27,8 @@ concept WireUnsigned =     std::same_as<T, std::uint8_t>
 
 // Reads sizeof(T) bytes starting at `p` as a big-endian integer.
 template <typename T>
-requires(WireUnsigned<T>)
-inline T read_be(std::byte const* p) {
+requires WireUnsigned<T>
+[[nodiscard]] T read_be(std::byte const* p) {
     T value;
     std::memcpy(&value, p, sizeof value);
     if constexpr (std::endian::native == std::endian::little) {

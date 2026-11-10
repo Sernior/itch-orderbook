@@ -110,7 +110,7 @@ static_assert(std::sentinel_for<MessageSentinel, MessageIterator>);
 // so every step waits for an L1 load + byteswap + add. Estimated floor ~6-7 cycles, not
 // demonstrated. Independent streams (e.g. separate UDP packets) could be interleaved to
 // overlap these chains.
-inline std::ranges::subrange<MessageIterator, MessageSentinel>
+[[nodiscard]] inline std::ranges::subrange<MessageIterator, MessageSentinel>
 messages(std::span<std::byte const> input) {
     return {MessageIterator{input}, MessageSentinel{}};
 }
