@@ -37,12 +37,12 @@ struct MessageSentinel {};
 // At the end, `position()` gives the bytes consumed.
 class MessageIterator {
 public:
-    using value_type = std::span<const std::byte>;
+    using value_type = std::span<std::byte const>;
     using difference_type = std::ptrdiff_t;
 
     MessageIterator() = default;
     // `input` is the whole buffer, not one message.
-    explicit MessageIterator(std::span<const std::byte> input)
+    explicit MessageIterator(std::span<std::byte const> input)
     : begin_{input.data()}
     , end_{input.data() + input.size()}
     , current_{begin_}
@@ -62,10 +62,10 @@ public:
         return old;
     }
 
-    friend bool operator==(const MessageIterator& a, const MessageIterator& b) {
+    friend bool operator==(MessageIterator const& a, MessageIterator const& b) {
         return a.current_ == b.current_;
     }
-    friend bool operator==(const MessageIterator& it, MessageSentinel) { return it.len_ == 0; }
+    friend bool operator==(MessageIterator const& it, MessageSentinel) { return it.len_ == 0; }
 
     // Offset of the current message's length prefix. At the end: the bytes consumed.
     std::size_t position() const { return static_cast<std::size_t>(current_ - begin_); }
@@ -85,9 +85,9 @@ private:
         }
     }
 
-    const std::byte* begin_ = nullptr;
-    const std::byte* end_ = nullptr;
-    const std::byte* current_ = nullptr;
+    std::byte const* begin_ = nullptr;
+    std::byte const* end_ = nullptr;
+    std::byte const* current_ = nullptr;
     std::size_t len_ = 0; // length of the current message; 0 means end
 };
 
@@ -109,7 +109,7 @@ static_assert(std::sentinel_for<MessageSentinel, MessageIterator>);
 // demonstrated. Independent streams (e.g. separate UDP packets) could be interleaved to
 // overlap these chains.
 inline std::ranges::subrange<MessageIterator, MessageSentinel>
-messages(std::span<const std::byte> input) {
+messages(std::span<std::byte const> input) {
     return {MessageIterator{input}, MessageSentinel{}};
 }
 
@@ -123,8 +123,8 @@ namespace baseline {
 // bytes consumed. Same wire format, same stopping points. messages() is faster with both
 // GCC and Clang (docs/framer.md); this one is the comparison point in bench/bench_framer.cpp.
 template <typename T>
-requires std::invocable<T, std::span<const std::byte>>
-std::size_t frame(std::span<const std::byte> input, T&& callable) {
+requires std::invocable<T, std::span<std::byte const>>
+std::size_t frame(std::span<std::byte const> input, T&& callable) {
     std::size_t pos = 0;
     while (input.size() - pos >= 2) {
         std::uint16_t const len = read_be<std::uint16_t>(input.data() + pos);

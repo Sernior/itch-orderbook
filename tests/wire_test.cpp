@@ -24,23 +24,23 @@ static_assert(!itch::WireUnsigned<unsigned long long>);
 // price 1,895,000 ($189.50), order reference 4242.
 
 TEST(WireReadBe, ReadsUint8) {
-    const std::array<std::byte, 1> bytes{std::byte{0x0d}};
+    std::array<std::byte, 1> const bytes{std::byte{0x0d}};
     EXPECT_EQ(itch::read_be<std::uint8_t>(bytes.data()), 0x0du);
 }
 
 TEST(WireReadBe, ReadsUint16) {
-    const std::array<std::byte, 2> locate{std::byte{0x00}, std::byte{0x0d}};
+    std::array<std::byte, 2> const locate{std::byte{0x00}, std::byte{0x0d}};
     EXPECT_EQ(itch::read_be<std::uint16_t>(locate.data()), 0x000du);
 }
 
 TEST(WireReadBe, ReadsUint32) {
-    const std::array<std::byte, 4> price{std::byte{0x00}, std::byte{0x1c}, std::byte{0xea},
+    std::array<std::byte, 4> const price{std::byte{0x00}, std::byte{0x1c}, std::byte{0xea},
                                          std::byte{0x58}};
     EXPECT_EQ(itch::read_be<std::uint32_t>(price.data()), 0x001cea58u);
 }
 
 TEST(WireReadBe, ReadsUint64) {
-    const std::array<std::byte, 8> order_ref{std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
+    std::array<std::byte, 8> const order_ref{std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
                                              std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
                                              std::byte{0x10}, std::byte{0x92}};
     EXPECT_EQ(itch::read_be<std::uint64_t>(order_ref.data()), 0x0000000000001092u);
@@ -50,7 +50,7 @@ TEST(WireReadBe, ReadsUint64) {
 
 // All bytes 0xff: the result is the type's maximum, with no sign extension.
 TEST(WireReadBe, AllOnesIsMaximum) {
-    const std::array<std::byte, 8> ones{std::byte{0xff}, std::byte{0xff}, std::byte{0xff},
+    std::array<std::byte, 8> const ones{std::byte{0xff}, std::byte{0xff}, std::byte{0xff},
                                         std::byte{0xff}, std::byte{0xff}, std::byte{0xff},
                                         std::byte{0xff}, std::byte{0xff}};
     EXPECT_EQ(itch::read_be<std::uint8_t>(ones.data()), std::numeric_limits<std::uint8_t>::max());
@@ -65,16 +65,16 @@ TEST(WireReadBe, AllOnesIsMaximum) {
 // this test catches it under UBSan ("load of misaligned address"). The first byte is
 // padding; the other bytes all differ, so every byte position is checked.
 TEST(WireReadBe, ReadsAtUnalignedAddress) {
-    alignas(8) const std::array<std::byte, 3> buf16{std::byte{0x03}, std::byte{0x02},
+    alignas(8) std::array<std::byte, 3> const buf16{std::byte{0x03}, std::byte{0x02},
                                                     std::byte{0x01}};
     EXPECT_EQ(itch::read_be<std::uint16_t>(buf16.data() + 1), 0x0201u);
 
-    alignas(8) const std::array<std::byte, 5> buf32{std::byte{0x05}, std::byte{0x04},
+    alignas(8) std::array<std::byte, 5> const buf32{std::byte{0x05}, std::byte{0x04},
                                                     std::byte{0x03}, std::byte{0x02},
                                                     std::byte{0x01}};
     EXPECT_EQ(itch::read_be<std::uint32_t>(buf32.data() + 1), 0x04030201u);
 
-    alignas(8) const std::array<std::byte, 9> buf64{std::byte{0x09}, std::byte{0x08},
+    alignas(8) std::array<std::byte, 9> const buf64{std::byte{0x09}, std::byte{0x08},
                                                     std::byte{0x07}, std::byte{0x06},
                                                     std::byte{0x05}, std::byte{0x04},
                                                     std::byte{0x03}, std::byte{0x02},

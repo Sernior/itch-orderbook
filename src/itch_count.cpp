@@ -22,9 +22,9 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: %s <itch-file>\n", argv[0]);
         return 2;
     }
-    const char* const path = argv[1];
+    char const* const path = argv[1];
 
-    const auto fd = ::open(path, O_RDONLY);
+    auto const fd = ::open(path, O_RDONLY);
     if (fd == -1) {
         std::fprintf(stderr, "itch_count: %s: open failed (%s)\n", path, std::strerror(errno));
         return 1;
@@ -35,8 +35,8 @@ int main(int argc, char** argv) {
         ::close(fd);
         return 1;
     }
-    const auto size = static_cast<std::size_t>(st.st_size);
-    const auto* const data = static_cast<const std::byte*>(
+    auto const size = static_cast<std::size_t>(st.st_size);
+    auto const* const data = static_cast<std::byte const*>(
         ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE | MAP_POPULATE, fd, 0));
     if (data == MAP_FAILED) {
         std::fprintf(stderr, "itch_count: %s: mmap failed (%s)\n", path, std::strerror(errno));
@@ -45,20 +45,20 @@ int main(int argc, char** argv) {
     }
     ::close(fd); // the mapping keeps its own reference to the file
 
-    const auto start = std::chrono::steady_clock::now();
+    auto const start = std::chrono::steady_clock::now();
     std::array<std::size_t, 256> counts{};
-    const auto messages = itch::framer::messages(std::span<const std::byte>(data, size));
+    auto const messages = itch::framer::messages(std::span<std::byte const>(data, size));
     auto it = messages.begin();
     for (; it != itch::framer::MessageSentinel{}; ++it) {
         ++counts[static_cast<std::uint8_t>((*it)[0])];
     }
-    const auto finish = std::chrono::steady_clock::now();
-    const std::chrono::duration<double> elapsed_seconds = finish - start;
+    auto const finish = std::chrono::steady_clock::now();
+    std::chrono::duration<double> const elapsed_seconds = finish - start;
 
     // std::size_t, not int: size alone is ~8.25e9 on a full day, which overflows int and would
     // turn a real error into a negative number.
     int exit_code = 0;
-    const std::size_t remaining = size - it.position();
+    std::size_t const remaining = size - it.position();
     if (remaining > 0) {
         std::fprintf(stderr, "itch_count: %s: %zu bytes remaining after last complete message\n",
                      path, remaining);
