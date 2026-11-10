@@ -41,8 +41,10 @@ TODO
 - `const` on everything that does not change, except parameters passed by value, always to the
   right of what it makes constant (east const): `std::size_t const n`, `std::byte const* p`.
 - Lines of at most 100 columns.
-- Wire fields are read with `read_be` (`memcpy`, swap only on little-endian hosts); never
-  `reinterpret_cast` a buffer to an integer or a struct.
+- Wire fields are read with `read_be` (`memcpy`, swap only on little-endian hosts). No
+  `reinterpret_cast` and no C-style casts.
+- The `clang-tidy` preset fails the build on the rules it can check (`.clang-tidy`): casts,
+  `const`, includes, common bugs.
 - Prices are integers with 4 implied decimals, never floating point. Identifiers and quantities
   get strong types.
 - Components are connected with templates, not virtual functions.

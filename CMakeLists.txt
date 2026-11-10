@@ -8,6 +8,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(ITCH_BUILD_TESTS "Build the GoogleTest suite" ON)
 option(ITCH_BUILD_BENCH "Build the Google Benchmark suite (Release only)" OFF)
+option(ITCH_CLANG_TIDY "Run clang-tidy (.clang-tidy) on our targets while building" OFF)
 
 # Warnings for our targets only (not for fetched dependencies).
 add_library(itch_warnings INTERFACE)
@@ -31,4 +32,14 @@ endif()
 
 if(ITCH_BUILD_BENCH)
     add_subdirectory(bench)
+endif()
+
+# Only our targets: fetched dependencies are not checked.
+if(ITCH_CLANG_TIDY)
+    find_program(ITCH_CLANG_TIDY_EXE NAMES clang-tidy-18 clang-tidy REQUIRED)
+    foreach(target itch_count itch_tests bench_framer)
+        if(TARGET ${target})
+            set_target_properties(${target} PROPERTIES CXX_CLANG_TIDY ${ITCH_CLANG_TIDY_EXE})
+        endif()
+    endforeach()
 endif()

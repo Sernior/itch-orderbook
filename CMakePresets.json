@@ -32,13 +32,25 @@
     { "name": "gcc-asan",      "inherits": "asan",    "cacheVariables": { "CMAKE_CXX_COMPILER": "g++" } },
     { "name": "clang-asan",    "inherits": "asan",    "cacheVariables": { "CMAKE_CXX_COMPILER": "clang++" } },
     { "name": "gcc-release",   "inherits": "release", "cacheVariables": { "CMAKE_CXX_COMPILER": "g++" } },
-    { "name": "clang-release", "inherits": "release", "cacheVariables": { "CMAKE_CXX_COMPILER": "clang++" } }
+    { "name": "clang-release", "inherits": "release", "cacheVariables": { "CMAKE_CXX_COMPILER": "clang++" } },
+    {
+      "name": "clang-tidy",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "ITCH_BUILD_TESTS": "ON",
+        "ITCH_BUILD_BENCH": "ON",
+        "ITCH_CLANG_TIDY": "ON"
+      }
+    }
   ],
   "buildPresets": [
     { "name": "gcc-asan",      "configurePreset": "gcc-asan" },
     { "name": "clang-asan",    "configurePreset": "clang-asan" },
     { "name": "gcc-release",   "configurePreset": "gcc-release" },
-    { "name": "clang-release", "configurePreset": "clang-release" }
+    { "name": "clang-release", "configurePreset": "clang-release" },
+    { "name": "clang-tidy",    "configurePreset": "clang-tidy" }
   ],
   "testPresets": [
     { "name": "gcc-asan",   "configurePreset": "gcc-asan",   "output": { "outputOnFailure": true } },

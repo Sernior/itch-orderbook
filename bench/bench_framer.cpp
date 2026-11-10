@@ -4,10 +4,13 @@
 #include "itch/framer.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 #include <ranges>
+#include <span>
 #include <vector>
 
 #include <benchmark/benchmark.h>

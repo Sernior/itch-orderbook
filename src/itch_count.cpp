@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "itch_count: %s: open failed (%s)\n", path, std::strerror(errno));
         return 1;
     }
-    struct stat st;
+    struct stat st{};
     if (::fstat(fd, &st) == -1) {
         std::fprintf(stderr, "itch_count: %s: fstat failed (%s)\n", path, std::strerror(errno));
         ::close(fd);
@@ -75,7 +75,9 @@ int main(int argc, char** argv) {
     std::fprintf(stdout, "total: %zu\n", total);
     std::fprintf(stdout, "bytes consumed: %zu\n", it.position());
     std::fprintf(stdout, "elapsed seconds: %.6f\n", elapsed_seconds.count());
-    std::fprintf(stdout, "messages/s: %.0f\n", total / elapsed_seconds.count());
-    std::fprintf(stdout, "bytes/s: %.0f\n", it.position() / elapsed_seconds.count());
+    std::fprintf(stdout, "messages/s: %.0f\n",
+                 static_cast<double>(total) / elapsed_seconds.count());
+    std::fprintf(stdout, "bytes/s: %.0f\n",
+                 static_cast<double>(it.position()) / elapsed_seconds.count());
     return exit_code;
 }

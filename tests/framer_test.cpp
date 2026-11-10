@@ -18,7 +18,7 @@ using Bytes = std::vector<std::byte>;
 Bytes bytes(std::initializer_list<int> values) {
     Bytes out(values.size());
     std::size_t i = 0;
-    for (int v : values) {
+    for (int const v : values) {
         out[i++] = static_cast<std::byte>(v);
     }
     return out;

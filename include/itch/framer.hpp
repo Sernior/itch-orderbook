@@ -68,7 +68,9 @@ public:
     friend bool operator==(MessageIterator const& it, MessageSentinel) { return it.len_ == 0; }
 
     // Offset of the current message's length prefix. At the end: the bytes consumed.
-    std::size_t position() const { return static_cast<std::size_t>(current_ - begin_); }
+    [[nodiscard]] std::size_t position() const {
+        return static_cast<std::size_t>(current_ - begin_);
+    }
 
 private:
     // Reads the length prefix at current_. Sets len_ to that length if the whole message
