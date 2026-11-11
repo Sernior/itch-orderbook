@@ -283,11 +283,38 @@ Side effect on `baseline::frame()` with GCC (benchmark, 5 interleaved rounds):
 | `read_be`, `std::uint16_t len` | 11.35 ms |
 
 The type of `len` alone closes the GCC gap investigated on 2026-11-03: `frame()` now matches Clang
-(11.4 ms). Why, in the assembly, was not examined.
+(11.4 ms).
+
+## 2026-11-11: the cause is one lea
+
+The next position is computed with one `lea` on the critical chain: `pos = pos + len + 2`. On Zen 4 a
+three-part `lea` (base + index + displacement) is not symmetric. Measured with a chain of `lea`
+instructions:
+
+| `lea` | Latency |
+|---|---|
+| `lea (base,index)` | 1 cycle from either register |
+| `lea 2(base,index)`, chain through the index | 1 cycle |
+| `lea 2(base,index)`, chain through the base | 2 cycles |
+
+In the framer `len` arrives last (it comes from the load), so it matters which register holds it.
+The type of `len` only changes GCC's register choice:
+
+- slow: `lea 0x2(%rax,%rcx),%rcx`, `len` is the base: 12.8 ms;
+- fast: `lea 0x2(%rcx,%rax),%rcx`, `len` is the index: 11.4 ms.
+
+Proof: in GCC's assembly of the slow version, swapping only base and index in that `lea` gives
+12.81 -> 11.44 ms, same output. Ruled out on the way: `movbe` (same time with `-mno-movbe`), where
+`len == 0` is tested, `movzx` elimination (1 cycle in both forms). All seven builds measured fit the
+rule. `messages()` and the old span + offset iterator use the fast form with both compilers, so this
+does not explain why the pointer version is faster.
+
+The same `std::uint16_t` source can also produce a store and reload through the stack (seen in a
+`noinline` build: 19.2 ms). The type is not what makes code fast; the instructions on the chain are.
+Before writing down why a timing moved, find that instruction and check it is on the chain.
 
 ## Open questions
 
-- Why the pointer version is faster and more stable (assembly not examined).
-- Why `std::uint16_t len` makes GCC's `frame()` 12% faster than `std::size_t len`.
+- Why the pointer version is faster and more stable (not the `lea` above: both use the fast form).
 - The 6-7 cycle floor is an estimate, not a measurement.
 - Why a page fault maps about 32 pages.
