@@ -81,6 +81,66 @@ void BM_MessagesRangeFor(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(in.size()));
 }
 
+#if defined(__x86_64__)
+// Known-fast reference for scripts/perf_check.sh: the messages() loop in assembly, so no compiler
+// can change it. The next position is `lea 2(cur, len)` with len as the index register: on Zen 4
+// a three-part lea has 1 cycle of latency through the index and 2 through the base (see
+// docs/framer.md, 2026-11-11). Returns the bytes consumed.
+std::size_t reference_asm(std::span<std::byte const> in, Counts& counts) {
+    std::byte const* cur = in.data();
+    std::byte const* const end = in.data() + in.size();
+    // rax = bytes left, r9 = length, r10 = type byte
+    asm volatile("1:\n\t"
+                 "mov %[end], %%rax\n\t"
+                 "sub %[cur], %%rax\n\t"             // left = end - cur
+                 "cmp $2, %%rax\n\t"
+                 "jb 2f\n\t"                          // no length prefix left
+                 "movzwl (%[cur]), %%r9d\n\t"
+                 "rolw $8, %%r9w\n\t"                 // big-endian length
+                 "test %%r9, %%r9\n\t"
+                 "jz 2f\n\t"                          // zero length
+                 "sub $2, %%rax\n\t"
+                 "cmp %%r9, %%rax\n\t"
+                 "jb 2f\n\t"                          // truncated message
+                 "movzbl 2(%[cur]), %%r10d\n\t"
+                 "incq (%[counts], %%r10, 8)\n\t"     // ++counts[type byte]
+                 "lea 2(%[cur], %%r9), %[cur]\n\t"    // next message: length as the index
+                 "jmp 1b\n\t"
+                 "2:"
+                 : [cur] "+r"(cur)
+                 : [end] "r"(end), [counts] "r"(counts.data())
+                 : "rax", "r9", "r10", "cc", "memory");
+    return static_cast<std::size_t>(cur - in.data());
+}
+
+void BM_ReferenceAsm(benchmark::State& state) {
+    std::span<std::byte const> const in{input()};
+    if (in.empty()) {
+        state.SkipWithError("set ITCH_FILE to an ITCH 5.0 file");
+        return;
+    }
+    // The reference must do exactly the work of messages(), or the comparison means nothing.
+    Counts expected{};
+    auto const messages = itch::framer::messages(in);
+    auto it = messages.begin();
+    for (; it != itch::framer::MessageSentinel{}; ++it) {
+        count(expected, *it);
+    }
+    Counts got{};
+    if (reference_asm(in, got) != it.position() || got != expected) {
+        state.SkipWithError("reference_asm disagrees with messages()");
+        return;
+    }
+    for (auto _ : state) {
+        Counts counts{};
+        benchmark::DoNotOptimize(reference_asm(in, counts));
+        benchmark::DoNotOptimize(counts);
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(message_count(in)));
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(in.size()));
+}
+#endif
+
 // take(n) with n = all messages: same work, plus the counted_iterator bookkeeping.
 void BM_MessagesTake(benchmark::State& state) {
     std::span<std::byte const> const in{input()};
@@ -105,3 +165,6 @@ void BM_MessagesTake(benchmark::State& state) {
 BENCHMARK(BM_FrameCallback)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_MessagesRangeFor)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_MessagesTake)->Unit(benchmark::kMillisecond);
+#if defined(__x86_64__)
+BENCHMARK(BM_ReferenceAsm)->Unit(benchmark::kMillisecond);
+#endif

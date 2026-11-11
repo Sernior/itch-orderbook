@@ -313,8 +313,46 @@ The same `std::uint16_t` source can also produce a store and reload through the 
 `noinline` build: 19.2 ms). The type is not what makes code fast; the instructions on the chain are.
 Before writing down why a timing moved, find that instruction and check it is on the chain.
 
+### A known-fast reference
+
+`BM_ReferenceAsm` in `bench/bench_framer.cpp` is the `messages()` loop written in assembly, with
+the fast `lea` form; it checks that it gives the same counts. It is 11% faster than `messages()`
+(9.8 vs 11.0 ms, GCC and Clang, about 6.8 cycles per message, inside the estimated 6-7 cycle floor):
+both compilers zero-extend the swapped length again, one more cycle on the chain, while
+`movzwl` + `rolw` already leaves the upper bits at zero. Not pursued for now.
+
+`scripts/perf_check.sh` runs both, interleaved, and fails if `messages()` / reference grows by
+more than 5% over the ratio recorded for the same CPU and compiler (on the 7600X: 1.12 with GCC 13
+and Clang 18). A slow `lea` would bring it to about 1.26. The ratio depends on the CPU, so each
+machine keeps its own baseline.
+
+### The chain floor, and why it does not matter (2026-11-11)
+
+Latency per step of the chain, microbenchmark with the data in L1:
+
+| Chain | Cycles |
+|---|---|
+| load + swap + extend + `lea` (what compilers emit) | 7 |
+| load + swap + `lea` (the reference above) | 6 |
+| load `2(pos, len)` + swap, `pos` updated off the chain | 5 |
+
+A load with base + index costs the same 4 cycles as a plain one on Zen 4, so the next load can
+compute its own address and the `lea` leaves the chain. Tried in the full loop, it gains nothing
+(cycles per message, the reference vs this "lookahead", by hand in assembly):
+
+| Data in | Reference | Lookahead |
+|---|---|---|
+| L2 (256 KiB) | 6.34 | 6.38 |
+| RAM (256 MiB) | 6.79 | 6.85 |
+
+Once the extra extension is gone, the chain is no longer the limit: something else holds the loop
+at about 6.3 cycles from cache and 6.8 from RAM (the counter `++counts[type]` is worth about 0.4).
+Stopped here: not identified, and not worth it for the framer. In C++, Clang does fold the address
+into the load for the lookahead form; GCC merges the two `cur + 2 + len` back into one `lea`.
+
 ## Open questions
 
 - Why the pointer version is faster and more stable (not the `lea` above: both use the fast form).
-- The 6-7 cycle floor is an estimate, not a measurement.
+- What holds the loop at about 6.3 cycles per message once the chain is 5 or 6.
+- Whether C++ source can make GCC and Clang drop the second zero-extension (about 11%).
 - Why a page fault maps about 32 pages.

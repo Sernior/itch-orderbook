@@ -71,6 +71,9 @@ TODO
 - Benchmarks in Release only (`-O3 -march=native`). The measured code sits in a `noinline`
   function, is built with GCC and Clang, and variants are run interleaved on a pinned core.
 - Every number in `docs/` says when and how it was measured.
+- Before committing changes to hot code, run `scripts/perf_check.sh` (x86-64): it compares the
+  code with a fixed assembly reference in the same run. The first run records the ratio for your
+  CPU and compiler in `build/perf_baseline.json`; later runs fail if it grows by more than 5%.
 
 **Git**
 - Commit messages in English, imperative mood. Data files are never committed.
