@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
 
 #include <gtest/gtest.h>
 
@@ -18,6 +19,26 @@ static_assert(!itch::WireUnsigned<bool>);
 static_assert(!itch::WireUnsigned<char>);
 static_assert(!itch::WireUnsigned<int>);
 static_assert(!itch::WireUnsigned<unsigned long long>);
+
+// Strong types for the tests: a scoped enum over a wire integer is a WireValue; an unscoped
+// enum or a scoped enum over a signed integer is not.
+enum class Locate : std::uint16_t {};
+enum class Signed : std::int32_t {};
+enum Unscoped : std::uint16_t {};
+static_assert(itch::WireValue<std::uint16_t>);
+static_assert(itch::WireValue<Locate>);
+static_assert(!itch::WireValue<Signed>);
+static_assert(!itch::WireValue<Unscoped>);
+static_assert(!itch::WireValue<bool>);
+
+// The span overload takes exactly sizeof(T) bytes: a span of another size, or a dynamic one,
+// does not compile. (An out-of-range subspan<Offset, Count>() on a fixed-size span is a
+// compile error too, but a static_assert inside std::span, so it cannot be checked here.)
+template <typename T, std::size_t N>
+concept ReadableFromSpan = requires(std::span<std::byte const, N> s) { itch::read_be<T>(s); };
+static_assert(ReadableFromSpan<std::uint32_t, 4>);
+static_assert(!ReadableFromSpan<std::uint32_t, 2>);
+static_assert(!ReadableFromSpan<std::uint32_t, std::dynamic_extent>);
 
 // --- read_be: known values -------------------------------------------------------
 // Fields of an Add Order decoded by hand from the spec (300 shares of AAPL): locate 13,
@@ -80,6 +101,24 @@ TEST(WireReadBe, ReadsAtUnalignedAddress) {
                                                     std::byte{0x03}, std::byte{0x02},
                                                     std::byte{0x01}};
     EXPECT_EQ(itch::read_be<std::uint64_t>(buf64.data() + 1), 0x0807060504030201u);
+}
+
+// --- read_be: fixed-size span ----------------------------------------------------
+
+// Same value as the pointer version, for a field in the middle of a buffer.
+TEST(WireReadBeSpan, MatchesPointerVersion) {
+    std::array<std::byte, 6> const buf{std::byte{0xaa}, std::byte{0x00}, std::byte{0x1c},
+                                       std::byte{0xea}, std::byte{0x58}, std::byte{0xbb}};
+    std::span<std::byte const, 6> const all{buf};
+    EXPECT_EQ(itch::read_be<std::uint32_t>(all.subspan<1, 4>()), 0x001cea58u);
+    EXPECT_EQ(itch::read_be<std::uint32_t>(all.subspan<1, 4>()),
+              itch::read_be<std::uint32_t>(buf.data() + 1));
+}
+
+// A strong type gets the integer, wrapped.
+TEST(WireReadBeSpan, WrapsStrongType) {
+    std::array<std::byte, 2> const locate{std::byte{0x00}, std::byte{0x0d}};
+    EXPECT_EQ(itch::read_be<Locate>(std::span<std::byte const, 2>{locate}), Locate{0x000d});
 }
 
 } // namespace

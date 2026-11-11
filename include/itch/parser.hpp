@@ -1,0 +1,123 @@
+// Parser for ITCH 5.0 messages: one message from the framer -> one handler call.
+//
+// Sans-I/O: parse() takes the bytes of one message, starting at the type byte, and reads
+// nothing else. Integer fields are read at the spec offsets with read_be.
+//
+// Bad data (data from outside: always checked, also in Release):
+// - known type with the wrong length -> handler.on_malformed(...)
+// - unknown type -> handler.on_unknown(...); the spec says new types may be added.
+#pragma once
+
+#include "itch/wire.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+namespace itch::parser {
+
+// --- Strong types -------------------------------------------------------------------
+// Each comment gives the field's type and length in the spec. Integer: unsigned, big-endian.
+// Alpha: ASCII, left-aligned, padded with spaces on the right. Price (4): Integer with 4
+// implied decimal places.
+
+// Alpha (1)
+enum class MessageType : std::uint8_t {
+    add_order = 'A', // Add Order
+    stock_directory = 'R', // Stock Directory
+    // ... more message types as needed
+};
+
+enum class Locate : std::uint16_t {}; // Integer (2): stock locate code
+enum class Tracking : std::uint16_t {}; // Integer (2): tracking number
+enum class Timestamp : std::uint64_t {}; // Integer (6): nanoseconds since midnight
+
+enum class OrderReference : std::uint64_t {}; // Integer (8): order reference number
+// Alpha (1)
+enum class BuySell : std::uint8_t {
+    buy = 'B',
+    sell = 'S',
+};
+enum class Shares : std::uint32_t {}; // Integer (4): number of shares
+enum class StockSymbol : std::uint64_t {}; // Alpha (8): stock symbol
+enum class Price : std::uint32_t {}; // Price (4), 4 bytes: price in 1/10000ths
+enum class MarketCategory : std::uint8_t {}; // Alpha (1): market category
+enum class FinancialStatus : std::uint8_t {}; // Alpha (1): financial status indicator
+enum class RoundLotSize : std::uint32_t {}; // Integer (4): round lot size
+enum class RoundLotsOnly : std::uint8_t {}; // Alpha (1): round lots only indicator
+enum class IssueClassification : std::uint8_t {}; // Alpha (1): issue classification
+enum class IssueSubType : std::uint16_t {}; // Alpha (2): issue sub-type
+enum class Authenticity : std::uint8_t {}; // Alpha (1): authenticity indicator
+enum class ShortSaleThreshold : std::uint8_t {}; // Alpha (1): short sale threshold indicator
+enum class IPOFlag : std::uint8_t {}; // Alpha (1): IPO flag
+enum class LULDTier : std::uint8_t {}; // Alpha (1): LULD reference price tier
+enum class ETPFlag : std::uint8_t {}; // Alpha (1): ETP flag
+enum class ETPLeverageFactor : std::uint32_t {}; // Integer (4): ETP leverage factor
+enum class InverseIndicator : std::uint8_t {}; // Alpha (1): inverse indicator
+
+// --- Common header: the first 11 bytes of every message -----------------------------
+// type 0 (1), stock locate 1 (2), tracking number 3 (2), timestamp 5 (6)
+struct Header {
+    MessageType type;
+    Locate locate;
+    Tracking tracking;
+    Timestamp timestamp;
+};
+
+[[nodiscard]] inline Header decode_header(std::span<std::byte const, 11> bytes) {
+    return Header{.type = read_be<MessageType>(bytes.subspan<0, 1>()),
+                  .locate = read_be<Locate>(bytes.subspan<1, 2>()),
+                  .tracking = read_be<Tracking>(bytes.subspan<3, 2>()),
+                  .timestamp = Timestamp{read_be<std::uint64_t>(bytes.subspan<3, 8>())
+                                         & 0xFFFF'FFFF'FFFF}}; // Timestamp is 6 bytes
+}
+
+// --- 'A' Add Order, 36 bytes --------------------------------------------------------
+// order reference 11 (8), buy/sell 19 (1), shares 20 (4), stock 24 (8), price 32 (4)
+
+struct AddOrder {
+    Header header;
+    OrderReference order_reference;
+    BuySell buy_sell;
+    Shares shares;
+    StockSymbol stock;
+    Price price;
+};
+
+[[nodiscard]] inline AddOrder decode_add_order(std::span<std::byte const, 36> bytes) {
+    return AddOrder{.header = decode_header(bytes.subspan<0, 11>()),
+                    .order_reference = read_be<OrderReference>(bytes.subspan<11, 8>()),
+                    .buy_sell = read_be<BuySell>(bytes.subspan<19, 1>()),
+                    .shares = read_be<Shares>(bytes.subspan<20, 4>()),
+                    .stock = read_be<StockSymbol>(bytes.subspan<24, 8>()),
+                    .price = read_be<Price>(bytes.subspan<32, 4>())};
+}
+
+// --- 'R' Stock Directory, 39 bytes --------------------------------------------------
+// stock 11 (8), market category 19 (1), financial status 20 (1), round lot size 21 (4),
+// round lots only 25 (1), issue classification 26 (1), issue sub-type 27 (2),
+// authenticity 29 (1), short sale threshold 30 (1), IPO flag 31 (1), LULD tier 32 (1),
+// ETP flag 33 (1), ETP leverage factor 34 (4), inverse indicator 38 (1)
+
+struct StockDirectory {
+    Header header;
+    StockSymbol stock;
+    MarketCategory market_category;
+    FinancialStatus financial_status;
+    RoundLotSize round_lot_size;
+    RoundLotsOnly round_lots_only;
+    IssueClassification issue_classification;
+    IssueSubType issue_sub_type;
+    Authenticity authenticity;
+    ShortSaleThreshold short_sale_threshold;
+    IPOFlag ipo_flag;
+    LULDTier luld_tier;
+    ETPFlag etp_flag;
+    ETPLeverageFactor etp_leverage_factor;
+    InverseIndicator inverse_indicator;
+};
+
+// --- Dispatch -----------------------------------------------------------------------
+
+
+} // namespace itch::parser
