@@ -20,7 +20,7 @@ static_assert(!itch::WireUnsigned<int>);
 static_assert(!itch::WireUnsigned<unsigned long long>);
 
 // --- read_be: known values -------------------------------------------------------
-// Fields of the hand-decoded Add Order in handoff_parser.md: locate 13,
+// Fields of an Add Order decoded by hand from the spec (300 shares of AAPL): locate 13,
 // price 1,895,000 ($189.50), order reference 4242.
 
 TEST(WireReadBe, ReadsUint8) {
