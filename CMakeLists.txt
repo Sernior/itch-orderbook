@@ -6,6 +6,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# C++23 features we rely on: std::byteswap (GCC 12) and static_assert(false) in a discarded
+# if constexpr branch (P2593: GCC 13, Clang 17). Fail early instead of mid-build.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
+    message(FATAL_ERROR "GCC 13 or newer is required (found ${CMAKE_CXX_COMPILER_VERSION})")
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 17)
+    message(FATAL_ERROR "Clang 17 or newer is required (found ${CMAKE_CXX_COMPILER_VERSION})")
+endif()
+
 option(ITCH_BUILD_TESTS "Build the GoogleTest suite" ON)
 option(ITCH_BUILD_BENCH "Build the Google Benchmark suite (Release only)" OFF)
 option(ITCH_CLANG_TIDY "Run clang-tidy (.clang-tidy) on our targets while building" OFF)

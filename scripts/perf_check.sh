@@ -49,7 +49,8 @@ for compiler in gcc clang; do
 
     python3 -c '
 import json, os, sys
-key, baseline_path, tolerance, update = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4] == "1"
+key, baseline_path = sys.argv[1], sys.argv[2]
+tolerance, update = float(sys.argv[3]), sys.argv[4] == "1"
 runs = json.load(sys.stdin)["benchmarks"]
 errors = [r["error_message"] for r in runs if r.get("error_occurred")]
 if errors:

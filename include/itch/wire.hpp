@@ -38,6 +38,7 @@ requires WireUnsigned<T>
         return value;
     }
     else {
+        // static_assert(false) in a discarded branch is valid only since C++23 (P2593).
         static_assert(false, "Mixed-endian hosts are not supported");
     }
 }

@@ -8,15 +8,39 @@ parser is in progress.
 
 ## Build and test
 
-TODO
+Requirements: Linux, CMake 3.25+, GCC 13+ or Clang 17+. GoogleTest and Google Benchmark are
+downloaded by CMake. Optional: `clang-tidy-18`, `perf`.
+
+```
+cmake --preset gcc-asan && cmake --build --preset gcc-asan && ctest --preset gcc-asan
+```
+
+| Preset | Use |
+|---|---|
+| `gcc-asan`, `clang-asan` | Debug, AddressSanitizer + UBSan, tests |
+| `gcc-release`, `clang-release` | `-O3 -march=native`, `itch_count` and benchmarks |
+| `clang-tidy` | fails on the rules in `.clang-tidy`; after changing that file, build with `--clean-first` |
 
 ## Data
 
-TODO
+```
+scripts/fetch_data.sh                                    # 3.5 GB download, 8.25 GB on disk, in data/
+build/gcc-release/itch_count data/12302019.NASDAQ_ITCH50  # 268,744,780 messages
+ITCH_FILE=data/12302019.NASDAQ_ITCH50 build/gcc-release/bench/bench_framer
+```
+
+The file is NASDAQ's public sample of 2019-12-30. The tests do not need it.
 
 ## Results
 
-TODO
+Work in progress: only the message framer exists so far.
+
+| | Full day (12302019, 268,744,780 messages, 8.25 GB) |
+|---|---|
+| Framer, counting messages by type | 0.37 s, about 1.4 ns and 7.6 cycles per message |
+
+Ryzen 5 7600X (Zen 4), GCC 13.3 and Clang 18.1, `-O3 -march=native`, data already in RAM, one
+core. How it was measured, and what was tried: [docs/framer.md](docs/framer.md).
 
 ## Coding conventions
 
@@ -77,3 +101,7 @@ TODO
 
 **Git**
 - Commit messages in English, imperative mood. Data files are never committed.
+
+---
+
+Copyright (c) 2026 Federico Abrignani. All rights reserved.
