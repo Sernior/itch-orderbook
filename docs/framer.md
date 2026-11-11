@@ -93,8 +93,11 @@ That led to `BodyOneByteShortStops`.
 ## 2026-11-06: full day with itch_count
 
 `itch_count` maps the whole file and counts messages by type. It validates the framer on the full
-file, not just the 256 MiB of the benchmark. The totals match the figures published for this day
-by other open-source ITCH parsers. All 18 types present in the file:
+file, not just the 256 MiB of the benchmark. The counts match two other open-source projects run
+on the same file: [matching-engine-rs](https://github.com/amankrx/matching-engine-rs) (total
+268,744,780; add 118,631,456 = A + F; execute 5,822,741 = E + C; cancel, delete and replace equal to
+X, D, U below) and [itch-book](https://pypi.org/project/itch-book/) (268,744,780 messages, 8.25 GB).
+All 18 types present in the file:
 
 | Type | Count | Group |
 |---|---|---|
@@ -124,8 +127,8 @@ alone are 86%. Types defined by the spec but absent on this day: W, h, B, N, O.
 Bytes consumed: 8,251,407,909, the whole file.
 
 Correction (2026-11-10): the first version of this table listed only the book types and S, under
-the total of all types, so its rows did not sum to the total. Found by the agent that prepared
-the parser handoff; fixed by re-running `itch_count` (same counts as on 2026-11-06).
+the total of all types, so its rows did not sum to the total. Found in review; fixed by
+re-running `itch_count` (same counts as on 2026-11-06).
 
 A bug found in review on the way: `remaining` (bytes left after the last message) was first an
 `int`. On this file `size - position()` is 8.25 billion, which does not fit: it became

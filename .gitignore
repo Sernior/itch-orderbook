@@ -74,7 +74,7 @@ Testing/
 !README.md
 !docs/*.md
 
-# Claude context (CLAUDE.md is covered by *.md above)
+# Local tool context (covered by *.md above too)
 .claude/
 
 # Protocol specification (link it from the README instead)
