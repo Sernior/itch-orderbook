@@ -83,8 +83,7 @@ private:
             return;
         }
         std::uint16_t const len = read_be<std::uint16_t>(current_);
-        // end_ - current_ >= 2 here, so the cast cannot wrap.
-        if (static_cast<std::size_t>(end_ - current_ - 2) >= len) {
+        if (end_ - current_ - 2 >= len) {
             len_ = len;
         }
     }
