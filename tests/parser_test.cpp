@@ -88,6 +88,12 @@ Bytes const real_order_cancel = bytes({
     0x58, 0x14, 0xb5, 0x00, 0x00, 0x0d, 0x18, 0xc4, 0xdb, 0xaf, 0xcc, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x33, 0x00, 0x00, 0x01, 0xf4});
 
+// Order Delete of the first Add Order above, ARGX order 8881 (file offset 7,380,535): locate 496,
+// tracking 0, timestamp 14,454,299,651,383 (04:00:54.299651383).
+Bytes const real_order_delete = bytes({
+    0x44, 0x01, 0xf0, 0x00, 0x00, 0x0d, 0x25, 0x67, 0x65, 0x6d,
+    0x37, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x22, 0xb1});
+
 // --- Header ---------------------------------------------------------------------------
 
 // The timestamp is read together with the tracking number, which is then masked off: a
@@ -335,6 +341,32 @@ TEST(ParserOrderCancel, EveryByteIsItsOffset) {
     EXPECT_EQ(m.cancelled_shares, Shares{0x1314'1516});
 }
 
+// --- 'D' Order Delete ---------------------------------------------------------------
+
+TEST(ParserOrderDelete, DecodesRealMessage) {
+    ASSERT_EQ(real_order_delete.size(), 19u);
+    OrderDelete const m = decode_order_delete(fixed<19>(real_order_delete));
+    EXPECT_EQ(m.header.type, MessageType::order_delete);
+    EXPECT_EQ(m.header.locate, Locate{0x01f0});                  // 496
+    EXPECT_EQ(m.header.tracking, Tracking{0x0000});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0d25'6765'6d37});  // 14,454,299,651,383
+    EXPECT_EQ(m.order_reference, OrderReference{0x22b1});        // 8881
+}
+
+// Every byte holds its own offset: see ParserAddOrder.EveryByteIsItsOffset.
+TEST(ParserOrderDelete, EveryByteIsItsOffset) {
+    Bytes msg(19);
+    for (std::size_t i = 0; i < msg.size(); ++i) {
+        msg[i] = static_cast<std::byte>(i);
+    }
+    OrderDelete const m = decode_order_delete(fixed<19>(msg));
+    EXPECT_EQ(m.header.type, MessageType{0x00});
+    EXPECT_EQ(m.header.locate, Locate{0x0102});
+    EXPECT_EQ(m.header.tracking, Tracking{0x0304});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0506'0708'090a});
+    EXPECT_EQ(m.order_reference, OrderReference{0x0b0c'0d0e'0f10'1112});
+}
+
 // --- parse(): dispatch, bad lengths, unknown types ------------------------------------
 
 // Records every handler call as a short string ("add_order", "malformed A 35", ...) and keeps
@@ -347,6 +379,7 @@ struct Recorder {
     std::vector<OrderExecuted> orders_executed;
     std::vector<OrderExecutedWithPrice> orders_executed_with_price;
     std::vector<OrderCancel> order_cancels;
+    std::vector<OrderDelete> order_deletes;
 
     static std::string describe(char const* what, MessageType type, std::size_t size) {
         return std::string{what} + ' ' + static_cast<char>(std::to_underlying(type)) + ' ' +
@@ -376,6 +409,10 @@ struct Recorder {
         calls.emplace_back("order_cancel");
         order_cancels.push_back(m);
     }
+    void on_order_delete(OrderDelete const& m) {
+        calls.emplace_back("order_delete");
+        order_deletes.push_back(m);
+    }
     void on_malformed(MessageType type, std::span<std::byte const> msg) {
         calls.push_back(describe("malformed", type, msg.size()));
     }
@@ -404,10 +441,11 @@ TEST(ParserParse, EachTypeReachesItsMethod) {
     parse(real_order_executed, r);
     parse(real_order_executed_with_price, r);
     parse(real_order_cancel, r);
+    parse(real_order_delete, r);
     EXPECT_EQ(r.calls, (std::vector<std::string>{"add_order", "stock_directory",
                                                   "add_order_with_mpid", "order_executed",
                                                   "order_executed_with_price",
-                                                  "order_cancel"}));
+                                                  "order_cancel", "order_delete"}));
     ASSERT_EQ(r.add_orders.size(), 1u);
     EXPECT_EQ(r.add_orders[0].order_reference, OrderReference{0x22b1});  // 8881
     ASSERT_EQ(r.stock_directories.size(), 1u);
@@ -420,6 +458,8 @@ TEST(ParserParse, EachTypeReachesItsMethod) {
     EXPECT_EQ(r.orders_executed_with_price[0].execution_price, Price{0x0000'a348});  // 41,800
     ASSERT_EQ(r.order_cancels.size(), 1u);
     EXPECT_EQ(r.order_cancels[0].cancelled_shares, Shares{0x01f4});  // 500
+    ASSERT_EQ(r.order_deletes.size(), 1u);
+    EXPECT_EQ(r.order_deletes[0].order_reference, OrderReference{0x22b1});  // 8881
 }
 
 // A known type with one byte less or one byte more is malformed and is not decoded.
@@ -437,6 +477,8 @@ TEST(ParserParse, WrongLengthIsMalformed) {
     parse(longer(real_order_executed_with_price), r);
     parse(shorter(real_order_cancel), r);
     parse(longer(real_order_cancel), r);
+    parse(shorter(real_order_delete), r);
+    parse(longer(real_order_delete), r);
     parse(bytes({'A'}), r);  // the type byte alone
     EXPECT_EQ(r.calls, (std::vector<std::string>{"malformed A 35", "malformed A 37",
                                                   "malformed R 38", "malformed R 40",
@@ -444,6 +486,7 @@ TEST(ParserParse, WrongLengthIsMalformed) {
                                                   "malformed E 30", "malformed E 32",
                                                   "malformed C 35", "malformed C 37",
                                                   "malformed X 22", "malformed X 24",
+                                                  "malformed D 18", "malformed D 20",
                                                   "malformed A 1"}));
     EXPECT_TRUE(r.add_orders.empty());
     EXPECT_TRUE(r.stock_directories.empty());
@@ -451,6 +494,7 @@ TEST(ParserParse, WrongLengthIsMalformed) {
     EXPECT_TRUE(r.orders_executed.empty());
     EXPECT_TRUE(r.orders_executed_with_price.empty());
     EXPECT_TRUE(r.order_cancels.empty());
+    EXPECT_TRUE(r.order_deletes.empty());
 }
 
 // 'Z' is not an ITCH 5.0 type. Through the framer: the unknown message is reported and the
