@@ -156,8 +156,9 @@ Only the code around the loop in `main` changed. GCC / Clang:
 | A second, independently written `main` | 0.482 s / 0.383 s |
 
 With `int`, `perf` shows 3 more instructions and 1 more branch per message. Which instruction
-costs most was not isolated. With the loop in a `noinline` function, the loop body was identical
-byte for byte across 3 versions of `main`, and the time did not change.
+costs most was not isolated (on 2026-11-12: the operand order of one `lea`, see below). With the
+loop in a `noinline` function, the loop body was identical byte for byte across 3 versions of
+`main`, and the time did not change.
 
 So with GCC the same loop source varied by up to 28% only because of the surrounding code.
 Rule adopted for every later comparison: the measured code lives in a `noinline` function, it is
@@ -230,6 +231,12 @@ The `int remaining` experiment of 2026-11-06, repeated with the pointer version 
 runs, loop in `main`, GCC / Clang): `std::size_t` 0.368 / 0.371 s, `int` 0.372 / 0.370 s. The
 +17% GCC slowdown is gone; what is left (about 1% with GCC) is within the run-to-run spread.
 `remaining` stays `std::size_t` anyway, for the overflow.
+
+Why (checked 2026-11-12, GCC 13, `-O3 -march=native`, full day, 15 interleaved runs): it was the
+same `lea` as in `frame()` (see 2026-11-11). In the span + offset version, `int` made GCC put `len`
+in the base of `lea 2(base,index)`, the slow form; `std::size_t` put it in the index. Swapping only
+base and index in the `int` build's assembly: 0.444 -> 0.377 s (`std::size_t`: 0.379 s), same
+counts. With pointers the loop body is the same for both types.
 
 Benchmark, 256 MiB, 5 interleaved rounds of 5 repetitions each, medians:
 
