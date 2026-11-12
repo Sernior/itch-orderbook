@@ -26,6 +26,8 @@ enum class MessageType : std::uint8_t { // Alpha (1) type code, the first byte o
     add_order = 'A', // Add Order
     stock_directory = 'R', // Stock Directory
     add_order_with_mpid = 'F', // Add Order with MPID
+    order_executed = 'E', // Order Executed
+    order_executed_with_price = 'C', // Order Executed with Price
     // ... more message types as needed
 };
 
@@ -182,8 +184,25 @@ inline constexpr std::size_t order_executed_size = 31;
     std::span<std::byte const, order_executed_size> bytes) noexcept {
     return OrderExecuted{.header = decode_header(bytes.subspan<0, 11>()),
                          .order_reference = read_be<OrderReference>(bytes.subspan<11, 8>()),
-                                  .executed_shares = read_be<Shares>(bytes.subspan<19, 4>()),
-                                  .match_number = read_be<MatchNumber>(bytes.subspan<23, 8>())};
+                         .executed_shares = read_be<Shares>(bytes.subspan<19, 4>()),
+                         .match_number = read_be<MatchNumber>(bytes.subspan<23, 8>())};
+}
+
+// --- 'C' Order Executed with Price, 36 bytes ----------------------------------------
+// as 'E' (order reference 11 (8), executed shares 19 (4), match number 23 (8)), then
+// printable 31 (1), execution price 32 (4)
+struct OrderExecutedWithPrice : OrderExecuted {
+    Printable printable;
+    Price execution_price;
+};
+
+inline constexpr std::size_t order_executed_with_price_size = 36;
+
+[[nodiscard]] inline OrderExecutedWithPrice decode_order_executed_with_price(
+    std::span<std::byte const, order_executed_with_price_size> bytes) noexcept {
+    return OrderExecutedWithPrice{decode_order_executed(bytes.first<order_executed_size>()),
+                                  read_be<Printable>(bytes.subspan<31, 1>()),
+                                  read_be<Price>(bytes.subspan<32, 4>())};
 }
 
 // --- Dispatch -----------------------------------------------------------------------
@@ -219,6 +238,21 @@ void parse(std::span<std::byte const> msg, Handler& handler) {
             }
             handler.on_add_order_with_mpid(decode_add_order_with_mpid(
                                            msg.first<add_order_with_mpid_size>()));
+            break;
+        case MessageType::order_executed:
+            if (msg.size() != order_executed_size) [[unlikely]] {
+                handler.on_malformed(type, msg);
+                return;
+            }
+            handler.on_order_executed(decode_order_executed(msg.first<order_executed_size>()));
+            break;
+        case MessageType::order_executed_with_price:
+            if (msg.size() != order_executed_with_price_size) [[unlikely]] {
+                handler.on_malformed(type, msg);
+                return;
+            }
+            handler.on_order_executed_with_price(
+                decode_order_executed_with_price(msg.first<order_executed_with_price_size>()));
             break;
         [[unlikely]] default:
             handler.on_unknown(type, msg);
