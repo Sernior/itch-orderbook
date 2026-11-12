@@ -10,6 +10,7 @@
 
 #include "itch/wire.hpp"
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -64,7 +65,9 @@ struct Header {
     Timestamp timestamp;
 };
 
-[[nodiscard]] inline Header decode_header(std::span<std::byte const, 11> bytes) noexcept {
+inline constexpr std::size_t header_size = 11;
+
+[[nodiscard]] inline Header decode_header(std::span<std::byte const, header_size> bytes) noexcept {
     return Header{.type = read_be<MessageType>(bytes.subspan<0, 1>()),
                   .locate = read_be<Locate>(bytes.subspan<1, 2>()),
                   .tracking = read_be<Tracking>(bytes.subspan<3, 2>()),
@@ -83,7 +86,10 @@ struct AddOrder {
     Price price;
 };
 
-[[nodiscard]] inline AddOrder decode_add_order(std::span<std::byte const, 36> bytes) noexcept {
+inline constexpr std::size_t add_order_size = 36;
+
+[[nodiscard]] inline AddOrder decode_add_order(
+    std::span<std::byte const, add_order_size> bytes) noexcept {
     return AddOrder{.header = decode_header(bytes.subspan<0, 11>()),
                     .order_reference = read_be<OrderReference>(bytes.subspan<11, 8>()),
                     .buy_sell = read_be<BuySell>(bytes.subspan<19, 1>()),
@@ -115,8 +121,10 @@ struct StockDirectory {
     InverseIndicator inverse_indicator;
 };
 
+inline constexpr std::size_t stock_directory_size = 39;
+
 [[nodiscard]] inline StockDirectory decode_stock_directory(
-    std::span<std::byte const, 39> bytes) noexcept {
+    std::span<std::byte const, stock_directory_size> bytes) noexcept {
     return StockDirectory{.header = decode_header(bytes.subspan<0, 11>()),
                           .stock = read_be<StockSymbol>(bytes.subspan<11, 8>()),
                           .market_category = read_be<MarketCategory>(bytes.subspan<19, 1>()),
@@ -140,5 +148,33 @@ struct StockDirectory {
 
 // --- Dispatch -----------------------------------------------------------------------
 
+// Decodes one message and calls the handler: on_<type>(decoded struct) for a known type of the
+// right length, on_malformed(type, msg) for a known type of the wrong length,
+// on_unknown(type, msg) for any
+// other type. `msg` is one whole message, never empty (the framer guarantees it).
+template <typename Handler>
+void parse(std::span<std::byte const> msg, Handler& handler) {
+    assert(!msg.empty() && "framer guarantees non-empty messages");
+    MessageType const type = read_be<MessageType>(msg.first<1>());
+    switch (type) {
+        case MessageType::add_order:
+            if (msg.size() != add_order_size) [[unlikely]] {
+                handler.on_malformed(type, msg);
+                return;
+            }
+            handler.on_add_order(decode_add_order(msg.first<add_order_size>()));
+            break;
+        case MessageType::stock_directory:
+            if (msg.size() != stock_directory_size) [[unlikely]] {
+                handler.on_malformed(type, msg);
+                return;
+            }
+            handler.on_stock_directory(decode_stock_directory(msg.first<stock_directory_size>()));
+            break;
+        [[unlikely]] default:
+            handler.on_unknown(type, msg);
+            break;
+    }
+}
 
 } // namespace itch::parser

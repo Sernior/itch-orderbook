@@ -1,8 +1,11 @@
+#include "itch/framer.hpp"
 #include "itch/parser.hpp"
 
 #include <cstddef>
 #include <initializer_list>
 #include <span>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -56,10 +59,6 @@ Bytes const real_stock_directory = bytes({
     0x52, 0x00, 0x0d, 0x00, 0x00, 0x0a, 0x53, 0xa2, 0x90, 0x59, 0xc3, 0x41, 0x41,
     0x50, 0x4c, 0x20, 0x20, 0x20, 0x20, 0x51, 0x4e, 0x00, 0x00, 0x00, 0x64, 0x4e,
     0x43, 0x5a, 0x20, 0x50, 0x4e, 0x4e, 0x31, 0x4e, 0x00, 0x00, 0x00, 0x00, 0x4e});
-
-// Still to write (handoff_parser.md, section 3): wrong length (one byte more, one less) ->
-// on_malformed, unknown type -> on_unknown and the next message still decoded, dispatch per
-// type.
 
 // --- Header ---------------------------------------------------------------------------
 
@@ -176,6 +175,96 @@ TEST(ParserStockDirectory, EveryByteIsItsOffset) {
     EXPECT_EQ(m.etp_flag, ETPFlag{0x21});
     EXPECT_EQ(m.etp_leverage_factor, ETPLeverageFactor{0x2223'2425});
     EXPECT_EQ(m.inverse_indicator, InverseIndicator{0x26});
+}
+
+// --- parse(): dispatch, bad lengths, unknown types ------------------------------------
+
+// Records every handler call as a short string ("add_order", "malformed A 35", ...) and keeps
+// the decoded messages.
+struct Recorder {
+    std::vector<std::string> calls;
+    std::vector<AddOrder> add_orders;
+    std::vector<StockDirectory> stock_directories;
+
+    static std::string describe(char const* what, MessageType type, std::size_t size) {
+        return std::string{what} + ' ' + static_cast<char>(std::to_underlying(type)) + ' ' +
+               std::to_string(size);
+    }
+    void on_add_order(AddOrder const& m) {
+        calls.emplace_back("add_order");
+        add_orders.push_back(m);
+    }
+    void on_stock_directory(StockDirectory const& m) {
+        calls.emplace_back("stock_directory");
+        stock_directories.push_back(m);
+    }
+    void on_malformed(MessageType type, std::span<std::byte const> msg) {
+        calls.push_back(describe("malformed", type, msg.size()));
+    }
+    void on_unknown(MessageType type, std::span<std::byte const> msg) {
+        calls.push_back(describe("unknown", type, msg.size()));
+    }
+};
+
+// `msg` with one byte removed from the end, or one zero byte added.
+Bytes shorter(Bytes msg) {
+    msg.pop_back();
+    msg.shrink_to_fit();
+    return msg;
+}
+Bytes longer(Bytes msg) {
+    msg.push_back(std::byte{0x00});
+    msg.shrink_to_fit();
+    return msg;
+}
+
+TEST(ParserParse, EachTypeReachesItsMethod) {
+    Recorder r;
+    parse(real_add_order, r);
+    parse(real_stock_directory, r);
+    EXPECT_EQ(r.calls, (std::vector<std::string>{"add_order", "stock_directory"}));
+    ASSERT_EQ(r.add_orders.size(), 1u);
+    EXPECT_EQ(r.add_orders[0].order_reference, OrderReference{0x22b1});  // 8881
+    ASSERT_EQ(r.stock_directories.size(), 1u);
+    EXPECT_EQ(r.stock_directories[0].stock, StockSymbol{0x4141'504c'2020'2020});  // "AAPL    "
+}
+
+// A known type with one byte less or one byte more is malformed and is not decoded.
+TEST(ParserParse, WrongLengthIsMalformed) {
+    Recorder r;
+    parse(shorter(real_add_order), r);
+    parse(longer(real_add_order), r);
+    parse(shorter(real_stock_directory), r);
+    parse(longer(real_stock_directory), r);
+    parse(bytes({'A'}), r);  // the type byte alone
+    EXPECT_EQ(r.calls, (std::vector<std::string>{"malformed A 35", "malformed A 37",
+                                                  "malformed R 38", "malformed R 40",
+                                                  "malformed A 1"}));
+    EXPECT_TRUE(r.add_orders.empty());
+    EXPECT_TRUE(r.stock_directories.empty());
+}
+
+// 'Z' is not an ITCH 5.0 type. Through the framer: the unknown message is reported and the
+// next one is still decoded, because the length prefix says where it ends.
+TEST(ParserParse, UnknownTypeIsReportedAndNextIsDecoded) {
+    Bytes stream = bytes({0x00, 0x03, 'Z', 0x01, 0x02, 0x00, 0x24});
+    stream.insert(stream.end(), real_add_order.begin(), real_add_order.end());
+    stream.shrink_to_fit();
+    Recorder r;
+    for (auto const msg : itch::framer::messages(stream)) {
+        parse(msg, r);
+    }
+    EXPECT_EQ(r.calls, (std::vector<std::string>{"unknown Z 3", "add_order"}));
+    ASSERT_EQ(r.add_orders.size(), 1u);
+    EXPECT_EQ(r.add_orders[0].order_reference, OrderReference{0x22b1});  // 8881
+}
+
+TEST(ParserParseDeathTest, EmptyMessageAsserts) {
+#ifdef NDEBUG
+    GTEST_SKIP() << "This test is only valid in debug builds";
+#endif
+    Recorder r;
+    EXPECT_DEATH(parse(std::span<std::byte const>{}, r), "non-empty");
 }
 
 } // namespace
