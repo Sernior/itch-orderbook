@@ -130,7 +130,52 @@ TEST(ParserAddOrder, EveryByteIsItsOffset) {
 
 TEST(ParserStockDirectory, DecodesRealMessage) {
     ASSERT_EQ(real_stock_directory.size(), 39u);
-    GTEST_SKIP() << "decoder not written yet";
+    StockDirectory const m = decode_stock_directory(fixed<39>(real_stock_directory));
+    EXPECT_EQ(m.header.type, MessageType::stock_directory);
+    EXPECT_EQ(m.header.locate, Locate{0x000d});                    // 13
+    EXPECT_EQ(m.header.tracking, Tracking{0x0000});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0a53'a290'59c3});    // 11,354,325,932,483
+    EXPECT_EQ(m.stock, StockSymbol{0x4141'504c'2020'2020});        // "AAPL    "
+    EXPECT_EQ(m.market_category, MarketCategory{0x51});            // 'Q'
+    EXPECT_EQ(m.financial_status, FinancialStatus{0x4e});          // 'N'
+    EXPECT_EQ(m.round_lot_size, RoundLotSize{0x0000'0064});        // 100
+    EXPECT_EQ(m.round_lots_only, RoundLotsOnly{0x4e});             // 'N'
+    EXPECT_EQ(m.issue_classification, IssueClassification{0x43});  // 'C'
+    EXPECT_EQ(m.issue_sub_type, IssueSubType{0x5a20});             // "Z "
+    EXPECT_EQ(m.authenticity, Authenticity{0x50});                 // 'P'
+    EXPECT_EQ(m.short_sale_threshold, ShortSaleThreshold{0x4e});   // 'N'
+    EXPECT_EQ(m.ipo_flag, IPOFlag{0x4e});                          // 'N'
+    EXPECT_EQ(m.luld_tier, LULDTier{0x31});                        // '1'
+    EXPECT_EQ(m.etp_flag, ETPFlag{0x4e});                          // 'N'
+    EXPECT_EQ(m.etp_leverage_factor, ETPLeverageFactor{0x0000'0000});
+    EXPECT_EQ(m.inverse_indicator, InverseIndicator{0x4e});        // 'N'
+}
+
+// Every byte holds its own offset: see ParserAddOrder.EveryByteIsItsOffset.
+TEST(ParserStockDirectory, EveryByteIsItsOffset) {
+    Bytes msg(39);
+    for (std::size_t i = 0; i < msg.size(); ++i) {
+        msg[i] = static_cast<std::byte>(i);
+    }
+    StockDirectory const m = decode_stock_directory(fixed<39>(msg));
+    EXPECT_EQ(m.header.type, MessageType{0x00});
+    EXPECT_EQ(m.header.locate, Locate{0x0102});
+    EXPECT_EQ(m.header.tracking, Tracking{0x0304});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0506'0708'090a});
+    EXPECT_EQ(m.stock, StockSymbol{0x0b0c'0d0e'0f10'1112});
+    EXPECT_EQ(m.market_category, MarketCategory{0x13});
+    EXPECT_EQ(m.financial_status, FinancialStatus{0x14});
+    EXPECT_EQ(m.round_lot_size, RoundLotSize{0x1516'1718});
+    EXPECT_EQ(m.round_lots_only, RoundLotsOnly{0x19});
+    EXPECT_EQ(m.issue_classification, IssueClassification{0x1a});
+    EXPECT_EQ(m.issue_sub_type, IssueSubType{0x1b1c});
+    EXPECT_EQ(m.authenticity, Authenticity{0x1d});
+    EXPECT_EQ(m.short_sale_threshold, ShortSaleThreshold{0x1e});
+    EXPECT_EQ(m.ipo_flag, IPOFlag{0x1f});
+    EXPECT_EQ(m.luld_tier, LULDTier{0x20});
+    EXPECT_EQ(m.etp_flag, ETPFlag{0x21});
+    EXPECT_EQ(m.etp_leverage_factor, ETPLeverageFactor{0x2223'2425});
+    EXPECT_EQ(m.inverse_indicator, InverseIndicator{0x26});
 }
 
 } // namespace

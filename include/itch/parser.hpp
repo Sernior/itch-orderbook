@@ -115,6 +115,29 @@ struct StockDirectory {
     InverseIndicator inverse_indicator;
 };
 
+[[nodiscard]] inline StockDirectory decode_stock_directory(
+    std::span<std::byte const, 39> bytes) noexcept {
+    return StockDirectory{.header = decode_header(bytes.subspan<0, 11>()),
+                          .stock = read_be<StockSymbol>(bytes.subspan<11, 8>()),
+                          .market_category = read_be<MarketCategory>(bytes.subspan<19, 1>()),
+                          .financial_status = read_be<FinancialStatus>(bytes.subspan<20, 1>()),
+                          .round_lot_size = read_be<RoundLotSize>(bytes.subspan<21, 4>()),
+                          .round_lots_only = read_be<RoundLotsOnly>(bytes.subspan<25, 1>()),
+                          .issue_classification =
+                              read_be<IssueClassification>(bytes.subspan<26, 1>()),
+                          .issue_sub_type = read_be<IssueSubType>(bytes.subspan<27, 2>()),
+                          .authenticity = read_be<Authenticity>(bytes.subspan<29, 1>()),
+                          .short_sale_threshold =
+                              read_be<ShortSaleThreshold>(bytes.subspan<30, 1>()),
+                          .ipo_flag = read_be<IPOFlag>(bytes.subspan<31, 1>()),
+                          .luld_tier = read_be<LULDTier>(bytes.subspan<32, 1>()),
+                          .etp_flag = read_be<ETPFlag>(bytes.subspan<33, 1>()),
+                          .etp_leverage_factor =
+                              read_be<ETPLeverageFactor>(bytes.subspan<34, 4>()),
+                          .inverse_indicator =
+                              read_be<InverseIndicator>(bytes.subspan<38, 1>())};
+}
+
 // --- Dispatch -----------------------------------------------------------------------
 
 
