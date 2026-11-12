@@ -30,6 +30,7 @@ enum class MessageType : std::uint8_t { // Alpha (1) type code, the first byte o
     order_executed_with_price = 'C', // Order Executed with Price
     order_cancel = 'X', // Order Cancel
     order_delete = 'D', // Order Delete
+    order_replace = 'U', // Order Replace
     // ... more message types as needed
 };
 
@@ -239,6 +240,29 @@ inline constexpr std::size_t order_delete_size = 19;
                        .order_reference = read_be<OrderReference>(bytes.subspan<11, 8>())};
 }
 
+// --- 'U' Order Replace, 35 bytes ----------------------------------------------------
+// original order reference 11 (8), new order reference 19 (8), shares 27 (4), price 31 (4)
+struct OrderReplace {
+    Header header;
+    OrderReference original_order_reference;
+    OrderReference new_order_reference;
+    Shares shares;
+    Price price;
+};
+
+inline constexpr std::size_t order_replace_size = 35;
+
+// The two order references have the same type: the designated initializers keep them apart.
+[[nodiscard]] inline OrderReplace decode_order_replace(
+    std::span<std::byte const, order_replace_size> bytes) noexcept {
+    return OrderReplace{
+        .header = decode_header(bytes.subspan<0, 11>()),
+        .original_order_reference = read_be<OrderReference>(bytes.subspan<11, 8>()),
+        .new_order_reference = read_be<OrderReference>(bytes.subspan<19, 8>()),
+        .shares = read_be<Shares>(bytes.subspan<27, 4>()),
+        .price = read_be<Price>(bytes.subspan<31, 4>())};
+}
+
 // --- Dispatch -----------------------------------------------------------------------
 
 // Decodes one message and calls the handler:
@@ -301,6 +325,13 @@ void parse(std::span<std::byte const> msg, Handler& handler) {
                 return;
             }
             handler.on_order_delete(decode_order_delete(msg.first<order_delete_size>()));
+            break;
+        case MessageType::order_replace:
+            if (msg.size() != order_replace_size) [[unlikely]] {
+                handler.on_malformed(type, msg);
+                return;
+            }
+            handler.on_order_replace(decode_order_replace(msg.first<order_replace_size>()));
             break;
         [[unlikely]] default:
             handler.on_unknown(type, msg);
