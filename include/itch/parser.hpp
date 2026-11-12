@@ -148,10 +148,11 @@ inline constexpr std::size_t stock_directory_size = 39;
 
 // --- Dispatch -----------------------------------------------------------------------
 
-// Decodes one message and calls the handler: on_<type>(decoded struct) for a known type of the
-// right length, on_malformed(type, msg) for a known type of the wrong length,
-// on_unknown(type, msg) for any
-// other type. `msg` is one whole message, never empty (the framer guarantees it).
+// Decodes one message and calls the handler:
+// - on_<type>(decoded struct) for a known type of the right length;
+// - on_malformed(type, msg) for a known type of the wrong length;
+// - on_unknown(type, msg) for any other type.
+// `msg` is one whole message, never empty (the framer guarantees it).
 template <typename Handler>
 void parse(std::span<std::byte const> msg, Handler& handler) {
     assert(!msg.empty() && "framer guarantees non-empty messages");
