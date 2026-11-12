@@ -42,7 +42,7 @@ public:
 
     MessageIterator() = default;
     // `input` is the whole buffer, not one message.
-    explicit MessageIterator(std::span<std::byte const> input)
+    explicit MessageIterator(std::span<std::byte const> input) noexcept
     : begin_{input.data()}
     , end_{input.data() + input.size()}
     , current_{begin_}
@@ -62,13 +62,15 @@ public:
         return old;
     }
 
-    friend bool operator==(MessageIterator const& a, MessageIterator const& b) {
+    friend bool operator==(MessageIterator const& a, MessageIterator const& b) noexcept {
         return a.current_ == b.current_;
     }
-    friend bool operator==(MessageIterator const& it, MessageSentinel) { return it.len_ == 0; }
+    friend bool operator==(MessageIterator const& it, MessageSentinel) noexcept {
+        return it.len_ == 0;
+    }
 
     // Offset of the current message's length prefix. At the end: the bytes consumed.
-    [[nodiscard]] std::size_t position() const {
+    [[nodiscard]] std::size_t position() const noexcept {
         return static_cast<std::size_t>(current_ - begin_);
     }
 
@@ -111,7 +113,7 @@ static_assert(std::sentinel_for<MessageSentinel, MessageIterator>);
 // demonstrated. Independent streams (e.g. separate UDP packets) could be interleaved to
 // overlap these chains.
 [[nodiscard]] inline std::ranges::subrange<MessageIterator, MessageSentinel>
-messages(std::span<std::byte const> input) {
+messages(std::span<std::byte const> input) noexcept {
     return {MessageIterator{input}, MessageSentinel{}};
 }
 

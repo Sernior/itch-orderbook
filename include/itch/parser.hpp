@@ -64,7 +64,7 @@ struct Header {
     Timestamp timestamp;
 };
 
-[[nodiscard]] inline Header decode_header(std::span<std::byte const, 11> bytes) {
+[[nodiscard]] inline Header decode_header(std::span<std::byte const, 11> bytes) noexcept {
     return Header{.type = read_be<MessageType>(bytes.subspan<0, 1>()),
                   .locate = read_be<Locate>(bytes.subspan<1, 2>()),
                   .tracking = read_be<Tracking>(bytes.subspan<3, 2>()),
@@ -83,7 +83,7 @@ struct AddOrder {
     Price price;
 };
 
-[[nodiscard]] inline AddOrder decode_add_order(std::span<std::byte const, 36> bytes) {
+[[nodiscard]] inline AddOrder decode_add_order(std::span<std::byte const, 36> bytes) noexcept {
     return AddOrder{.header = decode_header(bytes.subspan<0, 11>()),
                     .order_reference = read_be<OrderReference>(bytes.subspan<11, 8>()),
                     .buy_sell = read_be<BuySell>(bytes.subspan<19, 1>()),

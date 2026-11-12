@@ -56,7 +56,7 @@ requires WireUnsigned<T>
 // T may also be a strong type: the integer is read, then wrapped in T.
 template <typename T>
 requires WireValue<T>
-[[nodiscard]] T read_be(std::span<std::byte const, sizeof(T)> bytes) {
+[[nodiscard]] T read_be(std::span<std::byte const, sizeof(T)> bytes) noexcept {
     if constexpr (std::is_scoped_enum_v<T>) {
         return static_cast<T>(read_be<std::underlying_type_t<T>>(bytes.data()));
     }
