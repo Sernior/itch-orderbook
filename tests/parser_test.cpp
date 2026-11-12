@@ -60,6 +60,20 @@ Bytes const real_stock_directory = bytes({
     0x50, 0x4c, 0x20, 0x20, 0x20, 0x20, 0x51, 0x4e, 0x00, 0x00, 0x00, 0x64, 0x4e,
     0x43, 0x5a, 0x20, 0x50, 0x4e, 0x4e, 0x31, 0x4e, 0x00, 0x00, 0x00, 0x00, 0x4e});
 
+// First Add Order with MPID of 12302019.NASDAQ_ITCH50 (file offset 6,846,591): locate 8899,
+// tracking 0, timestamp 14,400,063,421,370 (04:00:00.063421370), order 15732, 'S', 100 shares,
+// "ZVZZT   ", price 15,300,000 ($1530.0000), attribution "LEHM".
+Bytes const real_add_order_with_mpid = bytes({
+    0x46, 0x22, 0xc3, 0x00, 0x00, 0x0d, 0x18, 0xc6, 0xaa, 0x3b, 0xba, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x3d, 0x74, 0x53, 0x00, 0x00, 0x00, 0x64, 0x5a, 0x56, 0x5a, 0x5a,
+    0x54, 0x20, 0x20, 0x20, 0x00, 0xe9, 0x75, 0xa0, 0x4c, 0x45, 0x48, 0x4d});
+
+// First Order Executed of 12302019.NASDAQ_ITCH50 (file offset 6,883,212): locate 6966, tracking 2,
+// timestamp 14,400,303,314,576 (04:00:00.303314576), order 39411, 3 shares, match 17791.
+Bytes const real_order_executed = bytes({
+    0x45, 0x1b, 0x36, 0x00, 0x02, 0x0d, 0x18, 0xd4, 0xf6, 0xb6, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x99, 0xf3, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x45, 0x7f});
+
 // --- Header ---------------------------------------------------------------------------
 
 // The timestamp is read together with the tracking number, which is then masked off: a
@@ -177,6 +191,73 @@ TEST(ParserStockDirectory, EveryByteIsItsOffset) {
     EXPECT_EQ(m.inverse_indicator, InverseIndicator{0x26});
 }
 
+// --- 'F' Add Order with MPID ---------------------------------------------------------
+
+TEST(ParserAddOrderWithMPID, DecodesRealMessage) {
+    ASSERT_EQ(real_add_order_with_mpid.size(), 40u);
+    AddOrderWithMPID const m =
+        decode_add_order_with_mpid(fixed<40>(real_add_order_with_mpid));
+    EXPECT_EQ(m.header.type, MessageType::add_order_with_mpid);
+    EXPECT_EQ(m.header.locate, Locate{0x22c3});                  // 8899
+    EXPECT_EQ(m.header.tracking, Tracking{0x0000});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0d18'c6aa'3bba});  // 14,400,063,421,370
+    EXPECT_EQ(m.order_reference, OrderReference{0x3d74});        // 15732
+    EXPECT_EQ(m.buy_sell, BuySell::sell);
+    EXPECT_EQ(m.shares, Shares{0x0064});                         // 100
+    EXPECT_EQ(m.stock, StockSymbol{0x5a56'5a5a'5420'2020});      // "ZVZZT   "
+    EXPECT_EQ(m.price, Price{0x00e9'75a0});                      // 15,300,000
+    EXPECT_EQ(m.attribution, Attribution{0x4c45'484d});          // "LEHM"
+}
+
+// Every byte holds its own offset: see ParserAddOrder.EveryByteIsItsOffset.
+TEST(ParserAddOrderWithMPID, EveryByteIsItsOffset) {
+    Bytes msg(40);
+    for (std::size_t i = 0; i < msg.size(); ++i) {
+        msg[i] = static_cast<std::byte>(i);
+    }
+    AddOrderWithMPID const m = decode_add_order_with_mpid(fixed<40>(msg));
+    EXPECT_EQ(m.header.type, MessageType{0x00});
+    EXPECT_EQ(m.header.locate, Locate{0x0102});
+    EXPECT_EQ(m.header.tracking, Tracking{0x0304});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0506'0708'090a});
+    EXPECT_EQ(m.order_reference, OrderReference{0x0b0c'0d0e'0f10'1112});
+    EXPECT_EQ(m.buy_sell, BuySell{0x13});
+    EXPECT_EQ(m.shares, Shares{0x1415'1617});
+    EXPECT_EQ(m.stock, StockSymbol{0x1819'1a1b'1c1d'1e1f});
+    EXPECT_EQ(m.price, Price{0x2021'2223});
+    EXPECT_EQ(m.attribution, Attribution{0x2425'2627});
+}
+
+// --- 'E' Order Executed -------------------------------------------------------------
+
+TEST(ParserOrderExecuted, DecodesRealMessage) {
+    ASSERT_EQ(real_order_executed.size(), 31u);
+    OrderExecuted const m = decode_order_executed(fixed<31>(real_order_executed));
+    EXPECT_EQ(m.header.type, MessageType{0x45});                 // 'E'
+    EXPECT_EQ(m.header.locate, Locate{0x1b36});                  // 6966
+    EXPECT_EQ(m.header.tracking, Tracking{0x0002});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0d18'd4f6'b690});  // 14,400,303,314,576
+    EXPECT_EQ(m.order_reference, OrderReference{0x99f3});        // 39411
+    EXPECT_EQ(m.executed_shares, Shares{0x0003});
+    EXPECT_EQ(m.match_number, MatchNumber{0x457f});              // 17791
+}
+
+// Every byte holds its own offset: see ParserAddOrder.EveryByteIsItsOffset.
+TEST(ParserOrderExecuted, EveryByteIsItsOffset) {
+    Bytes msg(31);
+    for (std::size_t i = 0; i < msg.size(); ++i) {
+        msg[i] = static_cast<std::byte>(i);
+    }
+    OrderExecuted const m = decode_order_executed(fixed<31>(msg));
+    EXPECT_EQ(m.header.type, MessageType{0x00});
+    EXPECT_EQ(m.header.locate, Locate{0x0102});
+    EXPECT_EQ(m.header.tracking, Tracking{0x0304});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0506'0708'090a});
+    EXPECT_EQ(m.order_reference, OrderReference{0x0b0c'0d0e'0f10'1112});
+    EXPECT_EQ(m.executed_shares, Shares{0x1314'1516});
+    EXPECT_EQ(m.match_number, MatchNumber{0x1718'191a'1b1c'1d1e});
+}
+
 // --- parse(): dispatch, bad lengths, unknown types ------------------------------------
 
 // Records every handler call as a short string ("add_order", "malformed A 35", ...) and keeps
@@ -185,6 +266,7 @@ struct Recorder {
     std::vector<std::string> calls;
     std::vector<AddOrder> add_orders;
     std::vector<StockDirectory> stock_directories;
+    std::vector<AddOrderWithMPID> add_orders_with_mpid;
 
     static std::string describe(char const* what, MessageType type, std::size_t size) {
         return std::string{what} + ' ' + static_cast<char>(std::to_underlying(type)) + ' ' +
@@ -197,6 +279,10 @@ struct Recorder {
     void on_stock_directory(StockDirectory const& m) {
         calls.emplace_back("stock_directory");
         stock_directories.push_back(m);
+    }
+    void on_add_order_with_mpid(AddOrderWithMPID const& m) {
+        calls.emplace_back("add_order_with_mpid");
+        add_orders_with_mpid.push_back(m);
     }
     void on_malformed(MessageType type, std::span<std::byte const> msg) {
         calls.push_back(describe("malformed", type, msg.size()));
@@ -222,11 +308,15 @@ TEST(ParserParse, EachTypeReachesItsMethod) {
     Recorder r;
     parse(real_add_order, r);
     parse(real_stock_directory, r);
-    EXPECT_EQ(r.calls, (std::vector<std::string>{"add_order", "stock_directory"}));
+    parse(real_add_order_with_mpid, r);
+    EXPECT_EQ(r.calls, (std::vector<std::string>{"add_order", "stock_directory",
+                                                  "add_order_with_mpid"}));
     ASSERT_EQ(r.add_orders.size(), 1u);
     EXPECT_EQ(r.add_orders[0].order_reference, OrderReference{0x22b1});  // 8881
     ASSERT_EQ(r.stock_directories.size(), 1u);
     EXPECT_EQ(r.stock_directories[0].stock, StockSymbol{0x4141'504c'2020'2020});  // "AAPL    "
+    ASSERT_EQ(r.add_orders_with_mpid.size(), 1u);
+    EXPECT_EQ(r.add_orders_with_mpid[0].attribution, Attribution{0x4c45'484d});  // "LEHM"
 }
 
 // A known type with one byte less or one byte more is malformed and is not decoded.
@@ -236,12 +326,16 @@ TEST(ParserParse, WrongLengthIsMalformed) {
     parse(longer(real_add_order), r);
     parse(shorter(real_stock_directory), r);
     parse(longer(real_stock_directory), r);
+    parse(shorter(real_add_order_with_mpid), r);
+    parse(longer(real_add_order_with_mpid), r);
     parse(bytes({'A'}), r);  // the type byte alone
     EXPECT_EQ(r.calls, (std::vector<std::string>{"malformed A 35", "malformed A 37",
                                                   "malformed R 38", "malformed R 40",
+                                                  "malformed F 39", "malformed F 41",
                                                   "malformed A 1"}));
     EXPECT_TRUE(r.add_orders.empty());
     EXPECT_TRUE(r.stock_directories.empty());
+    EXPECT_TRUE(r.add_orders_with_mpid.empty());
 }
 
 // 'Z' is not an ITCH 5.0 type. Through the framer: the unknown message is reported and the

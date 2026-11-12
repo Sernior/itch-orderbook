@@ -22,10 +22,10 @@ namespace itch::parser {
 // Alpha: ASCII, left-aligned, padded with spaces on the right. Price (4): Integer with 4
 // implied decimal places.
 
-// Alpha (1)
-enum class MessageType : std::uint8_t {
+enum class MessageType : std::uint8_t { // Alpha (1) type code, the first byte of every message
     add_order = 'A', // Add Order
     stock_directory = 'R', // Stock Directory
+    add_order_with_mpid = 'F', // Add Order with MPID
     // ... more message types as needed
 };
 
@@ -34,8 +34,7 @@ enum class Tracking : std::uint16_t {}; // Integer (2): tracking number
 enum class Timestamp : std::uint64_t {}; // Integer (6): nanoseconds since midnight
 
 enum class OrderReference : std::uint64_t {}; // Integer (8): order reference number
-// Alpha (1)
-enum class BuySell : std::uint8_t {
+enum class BuySell : std::uint8_t { // Alpha (1): Buy/Sell indicator
     buy = 'B',
     sell = 'S',
 };
@@ -55,6 +54,12 @@ enum class LULDTier : std::uint8_t {}; // Alpha (1): LULD reference price tier
 enum class ETPFlag : std::uint8_t {}; // Alpha (1): ETP flag
 enum class ETPLeverageFactor : std::uint32_t {}; // Integer (4): ETP leverage factor
 enum class InverseIndicator : std::uint8_t {}; // Alpha (1): inverse indicator
+enum class Attribution : std::uint32_t {}; // Alpha (4): MPID
+enum class MatchNumber : std::uint64_t {}; // Integer (8): match number
+enum class Printable : std::uint8_t { // Alpha (1): printable indicator
+    yes = 'Y',
+    no = 'N',
+};
 
 // --- Common header: the first 11 bytes of every message -----------------------------
 // type 0 (1), stock locate 1 (2), tracking number 3 (2), timestamp 5 (6)
@@ -146,6 +151,41 @@ inline constexpr std::size_t stock_directory_size = 39;
                               read_be<InverseIndicator>(bytes.subspan<38, 1>())};
 }
 
+// --- 'F' Add Order with MPID, 40 bytes ----------------------------------------------
+// order reference 11 (8), buy/sell 19 (1), shares 20 (4), stock 24 (8), price 32 (4),
+// attribution 36 (4)
+struct AddOrderWithMPID : AddOrder {
+    Attribution attribution;
+};
+
+inline constexpr std::size_t add_order_with_mpid_size = 40;
+
+
+[[nodiscard]] inline AddOrderWithMPID decode_add_order_with_mpid(
+    std::span<std::byte const, add_order_with_mpid_size> bytes) noexcept {
+    return AddOrderWithMPID{decode_add_order(bytes.first<add_order_size>()),
+                            read_be<Attribution>(bytes.subspan<36, 4>())};
+}
+
+// --- 'E' Order Executed, 31 bytes ---------------------------------------------------
+// order reference 11 (8), executed shares 19 (4), match number 23 (8)
+struct OrderExecuted {
+    Header header;
+    OrderReference order_reference;
+    Shares executed_shares;
+    MatchNumber match_number;
+};
+
+inline constexpr std::size_t order_executed_size = 31;
+
+[[nodiscard]] inline OrderExecuted decode_order_executed(
+    std::span<std::byte const, order_executed_size> bytes) noexcept {
+    return OrderExecuted{.header = decode_header(bytes.subspan<0, 11>()),
+                         .order_reference = read_be<OrderReference>(bytes.subspan<11, 8>()),
+                                  .executed_shares = read_be<Shares>(bytes.subspan<19, 4>()),
+                                  .match_number = read_be<MatchNumber>(bytes.subspan<23, 8>())};
+}
+
 // --- Dispatch -----------------------------------------------------------------------
 
 // Decodes one message and calls the handler:
@@ -171,6 +211,14 @@ void parse(std::span<std::byte const> msg, Handler& handler) {
                 return;
             }
             handler.on_stock_directory(decode_stock_directory(msg.first<stock_directory_size>()));
+            break;
+        case MessageType::add_order_with_mpid:
+            if (msg.size() != add_order_with_mpid_size) [[unlikely]] {
+                handler.on_malformed(type, msg);
+                return;
+            }
+            handler.on_add_order_with_mpid(decode_add_order_with_mpid(
+                                           msg.first<add_order_with_mpid_size>()));
             break;
         [[unlikely]] default:
             handler.on_unknown(type, msg);
