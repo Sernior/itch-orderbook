@@ -28,6 +28,7 @@ enum class MessageType : std::uint8_t { // Alpha (1) type code, the first byte o
     add_order_with_mpid = 'F', // Add Order with MPID
     order_executed = 'E', // Order Executed
     order_executed_with_price = 'C', // Order Executed with Price
+    order_cancel = 'X', // Order Cancel
     // ... more message types as needed
 };
 
@@ -205,6 +206,23 @@ inline constexpr std::size_t order_executed_with_price_size = 36;
                                   read_be<Price>(bytes.subspan<32, 4>())};
 }
 
+// --- 'X' Order Cancel, 23 bytes -----------------------------------------------------
+// order reference 11 (8), cancelled shares 19 (4)
+struct OrderCancel {
+    Header header;
+    OrderReference order_reference;
+    Shares cancelled_shares;
+};
+
+inline constexpr std::size_t order_cancel_size = 23;
+
+[[nodiscard]] inline OrderCancel decode_order_cancel(
+    std::span<std::byte const, order_cancel_size> bytes) noexcept {
+    return OrderCancel{.header = decode_header(bytes.subspan<0, 11>()),
+                       .order_reference = read_be<OrderReference>(bytes.subspan<11, 8>()),
+                       .cancelled_shares = read_be<Shares>(bytes.subspan<19, 4>())};
+}
+
 // --- Dispatch -----------------------------------------------------------------------
 
 // Decodes one message and calls the handler:
@@ -253,6 +271,13 @@ void parse(std::span<std::byte const> msg, Handler& handler) {
             }
             handler.on_order_executed_with_price(
                 decode_order_executed_with_price(msg.first<order_executed_with_price_size>()));
+            break;
+        case MessageType::order_cancel:
+            if (msg.size() != order_cancel_size) [[unlikely]] {
+                handler.on_malformed(type, msg);
+                return;
+            }
+            handler.on_order_cancel(decode_order_cancel(msg.first<order_cancel_size>()));
             break;
         [[unlikely]] default:
             handler.on_unknown(type, msg);
