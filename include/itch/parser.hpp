@@ -74,7 +74,6 @@ struct Header {
 
 // --- 'A' Add Order, 36 bytes --------------------------------------------------------
 // order reference 11 (8), buy/sell 19 (1), shares 20 (4), stock 24 (8), price 32 (4)
-
 struct AddOrder {
     Header header;
     OrderReference order_reference;
@@ -98,7 +97,6 @@ struct AddOrder {
 // round lots only 25 (1), issue classification 26 (1), issue sub-type 27 (2),
 // authenticity 29 (1), short sale threshold 30 (1), IPO flag 31 (1), LULD tier 32 (1),
 // ETP flag 33 (1), ETP leverage factor 34 (4), inverse indicator 38 (1)
-
 struct StockDirectory {
     Header header;
     StockSymbol stock;

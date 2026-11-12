@@ -106,15 +106,24 @@ TEST(ParserAddOrder, DecodesHandBuiltMessage) {
     EXPECT_EQ(m.price, Price{0x001c'ea58});                      // 1,895,000
 }
 
-// Order reference with all 8 bytes different: catches a truncation to 32 bits and any
-// byte out of place.
-TEST(ParserAddOrder, OrderReferenceUsesAllEightBytes) {
-    Bytes msg = hand_add_order;
-    for (std::size_t i = 0; i < 8; ++i) {
-        msg[11 + i] = static_cast<std::byte>(i + 1);
+// Every byte holds its own offset, so each field reads back as the offsets it spans: a wrong
+// offset, width or byte order in any field shows up. The decoder does not check values, so
+// the type and side bytes need not be valid.
+TEST(ParserAddOrder, EveryByteIsItsOffset) {
+    Bytes msg(36);
+    for (std::size_t i = 0; i < msg.size(); ++i) {
+        msg[i] = static_cast<std::byte>(i);
     }
     AddOrder const m = decode_add_order(fixed<36>(msg));
-    EXPECT_EQ(m.order_reference, OrderReference{0x0102'0304'0506'0708});
+    EXPECT_EQ(m.header.type, MessageType{0x00});
+    EXPECT_EQ(m.header.locate, Locate{0x0102});
+    EXPECT_EQ(m.header.tracking, Tracking{0x0304});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0506'0708'090a});
+    EXPECT_EQ(m.order_reference, OrderReference{0x0b0c'0d0e'0f10'1112});
+    EXPECT_EQ(m.buy_sell, BuySell{0x13});
+    EXPECT_EQ(m.shares, Shares{0x1415'1617});
+    EXPECT_EQ(m.stock, StockSymbol{0x1819'1a1b'1c1d'1e1f});
+    EXPECT_EQ(m.price, Price{0x2021'2223});
 }
 
 // --- 'R' Stock Directory --------------------------------------------------------------
