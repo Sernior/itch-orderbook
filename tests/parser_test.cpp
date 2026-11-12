@@ -102,6 +102,40 @@ Bytes const real_order_replace = bytes({
     0x00, 0x00, 0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x34, 0xbe, 0x00, 0x00, 0x01, 0xf4, 0x00,
     0x05, 0xf8, 0xe8});
 
+// System Event "start of market hours" of 12302019.NASDAQ_ITCH50 (file offset 226,690,283):
+// locate 0, tracking 0, timestamp 34,200,000,075,566 (09:30:00.000075566), event 'Q'.
+Bytes const real_system_event = bytes({
+    0x53, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x1a, 0xce, 0xdb, 0x17, 0x2e, 0x51});
+
+// First halt of 12302019.NASDAQ_ITCH50 (file offset 416,022): locate 1039, tracking 0,
+// timestamp 11,354,748,563,937 (03:09:14.748563937), "BRQS    ", state 'H', reason "    ".
+Bytes const real_stock_trading_action = bytes({
+    0x48, 0x04, 0x0f, 0x00, 0x00, 0x0a, 0x53, 0xbb, 0xc1, 0x31, 0xe1, 0x42, 0x52,
+    0x51, 0x53, 0x20, 0x20, 0x20, 0x20, 0x48, 0x20, 0x20, 0x20, 0x20, 0x20});
+
+// First Trade of 12302019.NASDAQ_ITCH50 (file offset 6,906,707): locate 2764, tracking 2,
+// timestamp 14,400,900,567,218 (04:00:00.900567218), order 0, 'B', 10 shares, "FCEL    ",
+// price 13,200 ($1.3200), match 17796.
+Bytes const real_trade = bytes({
+    0x50, 0x0a, 0xcc, 0x00, 0x02, 0x0d, 0x18, 0xf8, 0x90, 0x10, 0xb2, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x42, 0x00, 0x00, 0x00, 0x0a, 0x46, 0x43, 0x45, 0x4c, 0x20, 0x20,
+    0x20, 0x20, 0x00, 0x00, 0x33, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x45, 0x84});
+
+// AAPL's closing cross in 12302019.NASDAQ_ITCH50 (file offset 8,193,270,604): locate 13,
+// tracking 21, timestamp 57,600,473,145,631 (16:00:00.473145631), 1,335,177 shares,
+// "AAPL    ", price 2,915,200 ($291.5200), match 7,275,128, type 'C'.
+Bytes const real_cross_trade = bytes({
+    0x51, 0x00, 0x0d, 0x00, 0x15, 0x34, 0x63, 0x27, 0xbd, 0xa1, 0x1f, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x14, 0x5f, 0x89, 0x41, 0x41, 0x50, 0x4c, 0x20, 0x20, 0x20, 0x20, 0x00,
+    0x2c, 0x7b, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x6f, 0x02, 0x78, 0x43});
+
+// A NOII ('I', 50 bytes), recognised but not decoded: only the type and length matter.
+Bytes noii_message() {
+    Bytes msg(50);
+    msg[0] = std::byte{'I'};
+    return msg;
+}
+
 // --- Header ---------------------------------------------------------------------------
 
 // The timestamp is read together with the tracking number, which is then masked off: a
@@ -408,6 +442,126 @@ TEST(ParserOrderReplace, EveryByteIsItsOffset) {
     EXPECT_EQ(m.price, Price{0x1f20'2122});
 }
 
+// --- 'S' System Event ---------------------------------------------------------------
+
+TEST(ParserSystemEvent, DecodesRealMessage) {
+    ASSERT_EQ(real_system_event.size(), 12u);
+    SystemEvent const m = decode_system_event(fixed<12>(real_system_event));
+    EXPECT_EQ(m.header.type, MessageType::system_event);
+    EXPECT_EQ(m.header.locate, Locate{0x0000});
+    EXPECT_EQ(m.header.tracking, Tracking{0x0000});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x1f1a'cedb'172e});  // 34,200,000,075,566
+    EXPECT_EQ(m.event_code, EventCode::start_of_market_hours);
+}
+
+TEST(ParserSystemEvent, EveryByteIsItsOffset) {
+    Bytes msg(12);
+    for (std::size_t i = 0; i < msg.size(); ++i) {
+        msg[i] = static_cast<std::byte>(i);
+    }
+    SystemEvent const m = decode_system_event(fixed<12>(msg));
+    EXPECT_EQ(m.header.locate, Locate{0x0102});
+    EXPECT_EQ(m.header.tracking, Tracking{0x0304});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0506'0708'090a});
+    EXPECT_EQ(m.event_code, EventCode{0x0b});
+}
+
+// --- 'H' Stock Trading Action ---------------------------------------------------------
+
+TEST(ParserStockTradingAction, DecodesRealMessage) {
+    ASSERT_EQ(real_stock_trading_action.size(), 25u);
+    StockTradingAction const m =
+        decode_stock_trading_action(fixed<25>(real_stock_trading_action));
+    EXPECT_EQ(m.header.type, MessageType::stock_trading_action);
+    EXPECT_EQ(m.header.locate, Locate{0x040f});                  // 1039
+    EXPECT_EQ(m.header.tracking, Tracking{0x0000});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0a53'bbc1'31e1});  // 11,354,748,563,937
+    EXPECT_EQ(m.stock, StockSymbol{0x4252'5153'2020'2020});      // "BRQS    "
+    EXPECT_EQ(m.trading_state, TradingState::halted);
+    EXPECT_EQ(m.reason, TradingActionReason{0x2020'2020});       // "    "
+}
+
+// Byte 20 is reserved and not decoded, so no field reads back as 0x14.
+TEST(ParserStockTradingAction, EveryByteIsItsOffset) {
+    Bytes msg(25);
+    for (std::size_t i = 0; i < msg.size(); ++i) {
+        msg[i] = static_cast<std::byte>(i);
+    }
+    StockTradingAction const m = decode_stock_trading_action(fixed<25>(msg));
+    EXPECT_EQ(m.header.locate, Locate{0x0102});
+    EXPECT_EQ(m.header.tracking, Tracking{0x0304});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0506'0708'090a});
+    EXPECT_EQ(m.stock, StockSymbol{0x0b0c'0d0e'0f10'1112});
+    EXPECT_EQ(m.trading_state, TradingState{0x13});
+    EXPECT_EQ(m.reason, TradingActionReason{0x1516'1718});
+}
+
+// --- 'P' Trade ------------------------------------------------------------------------
+
+TEST(ParserTrade, DecodesRealMessage) {
+    ASSERT_EQ(real_trade.size(), 44u);
+    Trade const m = decode_trade(fixed<44>(real_trade));
+    EXPECT_EQ(m.header.type, MessageType::trade);
+    EXPECT_EQ(m.header.locate, Locate{0x0acc});                  // 2764
+    EXPECT_EQ(m.header.tracking, Tracking{0x0002});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0d18'f890'10b2});  // 14,400,900,567,218
+    EXPECT_EQ(m.order_reference, OrderReference{0x0000});        // always 0 since 2010
+    EXPECT_EQ(m.buy_sell, BuySell::buy);                         // always 'B' since 2014
+    EXPECT_EQ(m.shares, Shares{0x000a});                         // 10
+    EXPECT_EQ(m.stock, StockSymbol{0x4643'454c'2020'2020});      // "FCEL    "
+    EXPECT_EQ(m.price, Price{0x0000'3390});                      // 13,200
+    EXPECT_EQ(m.match_number, MatchNumber{0x4584});              // 17796
+}
+
+TEST(ParserTrade, EveryByteIsItsOffset) {
+    Bytes msg(44);
+    for (std::size_t i = 0; i < msg.size(); ++i) {
+        msg[i] = static_cast<std::byte>(i);
+    }
+    Trade const m = decode_trade(fixed<44>(msg));
+    EXPECT_EQ(m.header.locate, Locate{0x0102});
+    EXPECT_EQ(m.header.tracking, Tracking{0x0304});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0506'0708'090a});
+    EXPECT_EQ(m.order_reference, OrderReference{0x0b0c'0d0e'0f10'1112});
+    EXPECT_EQ(m.buy_sell, BuySell{0x13});
+    EXPECT_EQ(m.shares, Shares{0x1415'1617});
+    EXPECT_EQ(m.stock, StockSymbol{0x1819'1a1b'1c1d'1e1f});
+    EXPECT_EQ(m.price, Price{0x2021'2223});
+    EXPECT_EQ(m.match_number, MatchNumber{0x2425'2627'2829'2a2b});
+}
+
+// --- 'Q' Cross Trade ------------------------------------------------------------------
+
+TEST(ParserCrossTrade, DecodesRealMessage) {
+    ASSERT_EQ(real_cross_trade.size(), 40u);
+    CrossTrade const m = decode_cross_trade(fixed<40>(real_cross_trade));
+    EXPECT_EQ(m.header.type, MessageType::cross_trade);
+    EXPECT_EQ(m.header.locate, Locate{0x000d});                  // 13
+    EXPECT_EQ(m.header.tracking, Tracking{0x0015});              // 21
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x3463'27bd'a11f});  // 57,600,473,145,631
+    EXPECT_EQ(m.shares, CrossShares{0x0014'5f89});               // 1,335,177
+    EXPECT_EQ(m.stock, StockSymbol{0x4141'504c'2020'2020});      // "AAPL    "
+    EXPECT_EQ(m.cross_price, Price{0x002c'7b80});                // 2,915,200
+    EXPECT_EQ(m.match_number, MatchNumber{0x006f'0278});         // 7,275,128
+    EXPECT_EQ(m.cross_type, CrossType::closing);
+}
+
+TEST(ParserCrossTrade, EveryByteIsItsOffset) {
+    Bytes msg(40);
+    for (std::size_t i = 0; i < msg.size(); ++i) {
+        msg[i] = static_cast<std::byte>(i);
+    }
+    CrossTrade const m = decode_cross_trade(fixed<40>(msg));
+    EXPECT_EQ(m.header.locate, Locate{0x0102});
+    EXPECT_EQ(m.header.tracking, Tracking{0x0304});
+    EXPECT_EQ(m.header.timestamp, Timestamp{0x0506'0708'090a});
+    EXPECT_EQ(m.shares, CrossShares{0x0b0c'0d0e'0f10'1112});
+    EXPECT_EQ(m.stock, StockSymbol{0x1314'1516'1718'191a});
+    EXPECT_EQ(m.cross_price, Price{0x1b1c'1d1e});
+    EXPECT_EQ(m.match_number, MatchNumber{0x1f20'2122'2324'2526});
+    EXPECT_EQ(m.cross_type, CrossType{0x27});
+}
+
 // --- parse(): dispatch, bad lengths, unknown types ------------------------------------
 
 // Records every handler call as a short string ("add_order", "malformed A 35", ...) and keeps
@@ -422,6 +576,10 @@ struct Recorder {
     std::vector<OrderCancel> order_cancels;
     std::vector<OrderDelete> order_deletes;
     std::vector<OrderReplace> order_replaces;
+    std::vector<SystemEvent> system_events;
+    std::vector<StockTradingAction> stock_trading_actions;
+    std::vector<Trade> trades;
+    std::vector<CrossTrade> cross_trades;
 
     static std::string describe(char const* what, MessageType type, std::size_t size) {
         return std::string{what} + ' ' + static_cast<char>(std::to_underlying(type)) + ' ' +
@@ -459,6 +617,25 @@ struct Recorder {
         calls.emplace_back("order_replace");
         order_replaces.push_back(m);
     }
+    void on_system_event(SystemEvent const& m) {
+        calls.emplace_back("system_event");
+        system_events.push_back(m);
+    }
+    void on_stock_trading_action(StockTradingAction const& m) {
+        calls.emplace_back("stock_trading_action");
+        stock_trading_actions.push_back(m);
+    }
+    void on_trade(Trade const& m) {
+        calls.emplace_back("trade");
+        trades.push_back(m);
+    }
+    void on_cross_trade(CrossTrade const& m) {
+        calls.emplace_back("cross_trade");
+        cross_trades.push_back(m);
+    }
+    void on_other(MessageType type, std::span<std::byte const> msg) {
+        calls.push_back(describe("other", type, msg.size()));
+    }
     void on_malformed(MessageType type, std::span<std::byte const> msg) {
         calls.push_back(describe("malformed", type, msg.size()));
     }
@@ -489,11 +666,18 @@ TEST(ParserParse, EachTypeReachesItsMethod) {
     parse(real_order_cancel, r);
     parse(real_order_delete, r);
     parse(real_order_replace, r);
+    parse(real_system_event, r);
+    parse(real_stock_trading_action, r);
+    parse(real_trade, r);
+    parse(real_cross_trade, r);
+    parse(noii_message(), r);
     EXPECT_EQ(r.calls, (std::vector<std::string>{"add_order", "stock_directory",
                                                   "add_order_with_mpid", "order_executed",
                                                   "order_executed_with_price",
                                                   "order_cancel", "order_delete",
-                                                  "order_replace"}));
+                                                  "order_replace", "system_event",
+                                                  "stock_trading_action", "trade",
+                                                  "cross_trade", "other I 50"}));
     ASSERT_EQ(r.add_orders.size(), 1u);
     EXPECT_EQ(r.add_orders[0].order_reference, OrderReference{0x22b1});  // 8881
     ASSERT_EQ(r.stock_directories.size(), 1u);
@@ -510,6 +694,14 @@ TEST(ParserParse, EachTypeReachesItsMethod) {
     EXPECT_EQ(r.order_deletes[0].order_reference, OrderReference{0x22b1});  // 8881
     ASSERT_EQ(r.order_replaces.size(), 1u);
     EXPECT_EQ(r.order_replaces[0].new_order_reference, OrderReference{0x34be});  // 13502
+    ASSERT_EQ(r.system_events.size(), 1u);
+    EXPECT_EQ(r.system_events[0].event_code, EventCode::start_of_market_hours);
+    ASSERT_EQ(r.stock_trading_actions.size(), 1u);
+    EXPECT_EQ(r.stock_trading_actions[0].trading_state, TradingState::halted);
+    ASSERT_EQ(r.trades.size(), 1u);
+    EXPECT_EQ(r.trades[0].match_number, MatchNumber{0x4584});  // 17796
+    ASSERT_EQ(r.cross_trades.size(), 1u);
+    EXPECT_EQ(r.cross_trades[0].cross_price, Price{0x002c'7b80});  // 2,915,200
 }
 
 // A known type with one byte less or one byte more is malformed and is not decoded.
@@ -531,6 +723,15 @@ TEST(ParserParse, WrongLengthIsMalformed) {
     parse(longer(real_order_delete), r);
     parse(shorter(real_order_replace), r);
     parse(longer(real_order_replace), r);
+    parse(shorter(real_system_event), r);
+    parse(longer(real_system_event), r);
+    parse(shorter(real_stock_trading_action), r);
+    parse(longer(real_stock_trading_action), r);
+    parse(shorter(real_trade), r);
+    parse(longer(real_trade), r);
+    parse(shorter(real_cross_trade), r);
+    parse(longer(real_cross_trade), r);
+    parse(shorter(noii_message()), r);
     parse(bytes({'A'}), r);  // the type byte alone
     EXPECT_EQ(r.calls, (std::vector<std::string>{"malformed A 35", "malformed A 37",
                                                   "malformed R 38", "malformed R 40",
@@ -540,6 +741,11 @@ TEST(ParserParse, WrongLengthIsMalformed) {
                                                   "malformed X 22", "malformed X 24",
                                                   "malformed D 18", "malformed D 20",
                                                   "malformed U 34", "malformed U 36",
+                                                  "malformed S 11", "malformed S 13",
+                                                  "malformed H 24", "malformed H 26",
+                                                  "malformed P 43", "malformed P 45",
+                                                  "malformed Q 39", "malformed Q 41",
+                                                  "malformed I 49",
                                                   "malformed A 1"}));
     EXPECT_TRUE(r.add_orders.empty());
     EXPECT_TRUE(r.stock_directories.empty());
@@ -549,6 +755,10 @@ TEST(ParserParse, WrongLengthIsMalformed) {
     EXPECT_TRUE(r.order_cancels.empty());
     EXPECT_TRUE(r.order_deletes.empty());
     EXPECT_TRUE(r.order_replaces.empty());
+    EXPECT_TRUE(r.system_events.empty());
+    EXPECT_TRUE(r.stock_trading_actions.empty());
+    EXPECT_TRUE(r.trades.empty());
+    EXPECT_TRUE(r.cross_trades.empty());
 }
 
 // 'Z' is not an ITCH 5.0 type. Through the framer: the unknown message is reported and the

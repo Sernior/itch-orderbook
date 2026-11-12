@@ -23,15 +23,29 @@ namespace itch::parser {
 // implied decimal places.
 
 enum class MessageType : std::uint8_t { // Alpha (1) type code, the first byte of every message
-    add_order = 'A', // Add Order
-    stock_directory = 'R', // Stock Directory
-    add_order_with_mpid = 'F', // Add Order with MPID
-    order_executed = 'E', // Order Executed
-    order_executed_with_price = 'C', // Order Executed with Price
-    order_cancel = 'X', // Order Cancel
-    order_delete = 'D', // Order Delete
-    order_replace = 'U', // Order Replace
-    // ... more message types as needed
+    system_event = 'S',
+    stock_directory = 'R',
+    stock_trading_action = 'H',
+    reg_sho_restriction = 'Y',
+    market_participant_position = 'L',
+    mwcb_decline_level = 'V',
+    mwcb_status = 'W',
+    ipo_quoting_period_update = 'K',
+    luld_auction_collar = 'J',
+    operational_halt = 'h',
+    add_order = 'A',
+    add_order_with_mpid = 'F',
+    order_executed = 'E',
+    order_executed_with_price = 'C',
+    order_cancel = 'X',
+    order_delete = 'D',
+    order_replace = 'U',
+    trade = 'P',
+    cross_trade = 'Q',
+    broken_trade = 'B',
+    noii = 'I',
+    rpii = 'N',
+    dlcr_price_discovery = 'O',
 };
 
 enum class Locate : std::uint16_t {}; // Integer (2): stock locate code
@@ -64,6 +78,27 @@ enum class MatchNumber : std::uint64_t {}; // Integer (8): match number
 enum class Printable : std::uint8_t { // Alpha (1): printable indicator
     yes = 'Y',
     no = 'N',
+};
+enum class EventCode : std::uint8_t { // Alpha (1): system event code
+    start_of_messages = 'O',
+    start_of_system_hours = 'S',
+    start_of_market_hours = 'Q',
+    end_of_market_hours = 'M',
+    end_of_system_hours = 'E',
+    end_of_messages = 'C',
+};
+enum class TradingState : std::uint8_t { // Alpha (1): trading state of a stock
+    halted = 'H',
+    paused = 'P',
+    quotation_only = 'Q',
+    trading = 'T',
+};
+enum class TradingActionReason : std::uint32_t {}; // Alpha (4): trading action reason
+enum class CrossShares : std::uint64_t {}; // Integer (8): shares matched in a cross
+enum class CrossType : std::uint8_t { // Alpha (1): Nasdaq cross session
+    opening = 'O',
+    closing = 'C',
+    ipo_or_halted = 'H',
 };
 
 // --- Common header: the first 11 bytes of every message -----------------------------
@@ -263,12 +298,117 @@ inline constexpr std::size_t order_replace_size = 35;
         .price = read_be<Price>(bytes.subspan<31, 4>())};
 }
 
+// --- 'S' System Event, 12 bytes -----------------------------------------------------
+// event code 11 (1)
+struct SystemEvent {
+    Header header;
+    EventCode event_code;
+};
+
+inline constexpr std::size_t system_event_size = 12;
+
+[[nodiscard]] inline SystemEvent decode_system_event(
+    std::span<std::byte const, system_event_size> bytes) noexcept {
+    return SystemEvent{.header = decode_header(bytes.subspan<0, 11>()),
+                       .event_code = read_be<EventCode>(bytes.subspan<11, 1>())};
+}
+
+// --- 'H' Stock Trading Action, 25 bytes ---------------------------------------------
+// stock 11 (8), trading state 19 (1), reserved 20 (1, not decoded), reason 21 (4)
+struct StockTradingAction {
+    Header header;
+    StockSymbol stock;
+    TradingState trading_state;
+    TradingActionReason reason;
+};
+
+inline constexpr std::size_t stock_trading_action_size = 25;
+
+[[nodiscard]] inline StockTradingAction decode_stock_trading_action(
+    std::span<std::byte const, stock_trading_action_size> bytes) noexcept {
+    return StockTradingAction{
+        .header = decode_header(bytes.subspan<0, 11>()),
+        .stock = read_be<StockSymbol>(bytes.subspan<11, 8>()),
+        .trading_state = read_be<TradingState>(bytes.subspan<19, 1>()),
+        .reason = read_be<TradingActionReason>(bytes.subspan<21, 4>())};
+}
+
+// --- 'P' Trade (non-cross), 44 bytes ------------------------------------------------
+// order reference 11 (8), buy/sell 19 (1), shares 20 (4), stock 24 (8), price 32 (4),
+// match number 36 (8). A match of a non-displayed order: it does not touch the book, so it
+// does not derive from AddOrder although the first fields are the same. Since 2010 the order
+// reference is always 0, since 2014 buy/sell is always 'B'.
+struct Trade {
+    Header header;
+    OrderReference order_reference;
+    BuySell buy_sell;
+    Shares shares;
+    StockSymbol stock;
+    Price price;
+    MatchNumber match_number;
+};
+
+inline constexpr std::size_t trade_size = 44;
+
+[[nodiscard]] inline Trade decode_trade(std::span<std::byte const, trade_size> bytes) noexcept {
+    return Trade{.header = decode_header(bytes.subspan<0, 11>()),
+                 .order_reference = read_be<OrderReference>(bytes.subspan<11, 8>()),
+                 .buy_sell = read_be<BuySell>(bytes.subspan<19, 1>()),
+                 .shares = read_be<Shares>(bytes.subspan<20, 4>()),
+                 .stock = read_be<StockSymbol>(bytes.subspan<24, 8>()),
+                 .price = read_be<Price>(bytes.subspan<32, 4>()),
+                 .match_number = read_be<MatchNumber>(bytes.subspan<36, 8>())};
+}
+
+// --- 'Q' Cross Trade, 40 bytes ------------------------------------------------------
+// shares 11 (8), stock 19 (8), cross price 27 (4), match number 31 (8), cross type 39 (1)
+struct CrossTrade {
+    Header header;
+    CrossShares shares;
+    StockSymbol stock;
+    Price cross_price;
+    MatchNumber match_number;
+    CrossType cross_type;
+};
+
+inline constexpr std::size_t cross_trade_size = 40;
+
+[[nodiscard]] inline CrossTrade decode_cross_trade(
+    std::span<std::byte const, cross_trade_size> bytes) noexcept {
+    return CrossTrade{.header = decode_header(bytes.subspan<0, 11>()),
+                      .shares = read_be<CrossShares>(bytes.subspan<11, 8>()),
+                      .stock = read_be<StockSymbol>(bytes.subspan<19, 8>()),
+                      .cross_price = read_be<Price>(bytes.subspan<27, 4>()),
+                      .match_number = read_be<MatchNumber>(bytes.subspan<31, 8>()),
+                      .cross_type = read_be<CrossType>(bytes.subspan<39, 1>())};
+}
+
+// --- Types recognised but not decoded -----------------------------------------------
+// Their length from the spec, or 0 for a type the spec does not define.
+[[nodiscard]] constexpr std::size_t other_message_size(MessageType type) noexcept {
+    switch (type) {
+        case MessageType::reg_sho_restriction: return 20;
+        case MessageType::market_participant_position: return 26;
+        case MessageType::mwcb_decline_level: return 35;
+        case MessageType::mwcb_status: return 12;
+        case MessageType::ipo_quoting_period_update: return 28;
+        case MessageType::luld_auction_collar: return 35;
+        case MessageType::operational_halt: return 21;
+        case MessageType::broken_trade: return 19;
+        case MessageType::noii: return 50;
+        case MessageType::rpii: return 20;
+        case MessageType::dlcr_price_discovery: return 48;
+        default: return 0;
+    }
+}
+
 // --- Dispatch -----------------------------------------------------------------------
 
 // Decodes one message and calls the handler:
 // - on_<type>(decoded struct) for a known type of the right length;
 // - on_malformed(type, msg) for a known type of the wrong length;
-// - on_unknown(type, msg) for any other type.
+// - on_other(type, msg) for a type of the spec that is not decoded, of the right length;
+// - on_unknown(type, msg) for a type the spec does not define.
 // `msg` is one whole message, never empty (the framer guarantees it).
 template <typename Handler>
 void parse(std::span<std::byte const> msg, Handler& handler) {
@@ -333,9 +473,46 @@ void parse(std::span<std::byte const> msg, Handler& handler) {
             }
             handler.on_order_replace(decode_order_replace(msg.first<order_replace_size>()));
             break;
-        [[unlikely]] default:
-            handler.on_unknown(type, msg);
+        case MessageType::system_event:
+            if (msg.size() != system_event_size) [[unlikely]] {
+                handler.on_malformed(type, msg);
+                return;
+            }
+            handler.on_system_event(decode_system_event(msg.first<system_event_size>()));
             break;
+        case MessageType::stock_trading_action:
+            if (msg.size() != stock_trading_action_size) [[unlikely]] {
+                handler.on_malformed(type, msg);
+                return;
+            }
+            handler.on_stock_trading_action(
+                decode_stock_trading_action(msg.first<stock_trading_action_size>()));
+            break;
+        case MessageType::trade:
+            if (msg.size() != trade_size) [[unlikely]] {
+                handler.on_malformed(type, msg);
+                return;
+            }
+            handler.on_trade(decode_trade(msg.first<trade_size>()));
+            break;
+        case MessageType::cross_trade:
+            if (msg.size() != cross_trade_size) [[unlikely]] {
+                handler.on_malformed(type, msg);
+                return;
+            }
+            handler.on_cross_trade(decode_cross_trade(msg.first<cross_trade_size>()));
+            break;
+        default: {
+            std::size_t const size = other_message_size(type);
+            if (size == 0) [[unlikely]] {
+                handler.on_unknown(type, msg);
+            } else if (msg.size() != size) [[unlikely]] {
+                handler.on_malformed(type, msg);
+            } else {
+                handler.on_other(type, msg);
+            }
+            break;
+        }
     }
 }
 
