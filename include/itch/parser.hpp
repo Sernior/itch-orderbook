@@ -14,8 +14,34 @@
 #include <cassert>
 #include <cstddef>
 #include <span>
+#include <utility>
 
 namespace itch::parser {
+
+// A handler for parse(): on_<type>(decoded struct) for each decoded type, and on_other,
+// on_malformed, on_unknown(type, msg). The arguments are written with std::declval as parse()
+// passes them: each struct as a temporary, the type as a const lvalue, the message as an lvalue.
+template <typename Handler>
+concept MessageHandler = requires(Handler& handler) {
+    handler.on_add_order(std::declval<AddOrder>());
+    handler.on_stock_directory(std::declval<StockDirectory>());
+    handler.on_add_order_with_mpid(std::declval<AddOrderWithMPID>());
+    handler.on_order_executed(std::declval<OrderExecuted>());
+    handler.on_order_executed_with_price(std::declval<OrderExecutedWithPrice>());
+    handler.on_order_cancel(std::declval<OrderCancel>());
+    handler.on_order_delete(std::declval<OrderDelete>());
+    handler.on_order_replace(std::declval<OrderReplace>());
+    handler.on_system_event(std::declval<SystemEvent>());
+    handler.on_stock_trading_action(std::declval<StockTradingAction>());
+    handler.on_trade(std::declval<Trade>());
+    handler.on_cross_trade(std::declval<CrossTrade>());
+    handler.on_other(std::declval<MessageType const&>(),
+                     std::declval<std::span<std::byte const>&>());
+    handler.on_malformed(std::declval<MessageType const&>(),
+                         std::declval<std::span<std::byte const>&>());
+    handler.on_unknown(std::declval<MessageType const&>(),
+                       std::declval<std::span<std::byte const>&>());
+};
 
 // --- Dispatch -----------------------------------------------------------------------
 
@@ -26,6 +52,7 @@ namespace itch::parser {
 // - on_unknown(type, msg) for a type the spec does not define.
 // `msg` is one whole message, never empty (the framer guarantees it).
 template <typename Handler>
+requires MessageHandler<Handler>
 void parse(std::span<std::byte const> msg, Handler& handler) {
     assert(!msg.empty() && "framer guarantees non-empty messages");
     MessageType const type = read_be<MessageType>(msg.first<1>());
