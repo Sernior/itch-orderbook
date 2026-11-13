@@ -141,6 +141,9 @@ general; the proportions are not, so no optimisation here relies on them.
 
 ## Open questions
 
-- Framing a batch of messages first and dispatching it afterwards might lower the cost of each
-  misprediction (the framer's chain would not be replayed after a flush). Hypothesis, not measured.
+- Reading the next message's position and type before dispatching the current one (or framing a
+  batch first and dispatching it afterwards) should not change how often the type branch is
+  mispredicted, but might lower the cost of each miss: today the work that finds the next type comes
+  after the branch and is thrown away with it. Hypothesis, not measured; to be measured with the
+  book, on the whole pipeline.
 - How the type mix of other days compares.
