@@ -8,7 +8,9 @@
 // always goes to the end of the file. Exit code 1 if any check fails.
 // Usage: itch_check <itch-file>
 #include "itch/framer.hpp"
+#include "itch/messages.hpp"
 #include "itch/parser.hpp"
+#include "itch/types.hpp"
 
 #include <algorithm>
 #include <array>
@@ -28,6 +30,7 @@
 
 namespace {
 
+using namespace itch;
 using namespace itch::parser;
 
 enum class Violation : std::uint8_t {

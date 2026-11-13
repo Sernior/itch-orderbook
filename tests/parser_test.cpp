@@ -1,5 +1,7 @@
 #include "itch/framer.hpp"
+#include "itch/messages.hpp"
 #include "itch/parser.hpp"
+#include "itch/types.hpp"
 
 #include <cstddef>
 #include <initializer_list>
@@ -12,6 +14,7 @@
 
 namespace {
 
+using namespace itch;
 using namespace itch::parser;
 using Bytes = std::vector<std::byte>;
 
