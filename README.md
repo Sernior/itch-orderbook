@@ -3,8 +3,8 @@
 Rebuilds the NASDAQ order book from a full trading day of TotalView-ITCH 5.0 messages, correctly
 and fast, and measures both. C++23, GCC and Clang, Linux.
 
-Status: the message framer is done (`include/itch/framer.hpp`, history in `docs/framer.md`); the
-parser is in progress.
+Status: the message framer and the parser are done (`include/itch/framer.hpp`, `parser.hpp`; notes
+in `docs/framer.md` and `docs/parser.md`); the order book is next.
 
 ## Build and test
 
@@ -34,14 +34,21 @@ The file is NASDAQ's public sample of 2019-12-30. The tests do not need it.
 
 ## Results
 
-Work in progress: only the message framer exists so far.
+Work in progress: the order book does not exist yet.
 
 | | Full day (12302019, 268,744,780 messages, 8.25 GB) |
 |---|---|
 | Framer, counting messages by type | 0.37 s, about 1.4 ns and 7.6 cycles per message |
+| Parser, checked with `itch_check` | 0 malformed or unknown; counts equal to the type bytes |
 
-Ryzen 5 7600X (Zen 4), GCC 13.3 and Clang 18.1, `-O3 -march=native`, data already in RAM, one
-core. How it was measured, and what was tried: [docs/framer.md](docs/framer.md).
+| | Benchmark (first 256 MiB, 7.8 million messages) |
+|---|---|
+| Framer + parser, every message dispatched | about 3.7 ns per message, 2.7 times the framer |
+
+Most of the parser's cost is branch mispredictions on the message type, which the order flow
+makes hard to predict. Ryzen 5 7600X (Zen 4), GCC 13.3 and Clang 18.1, `-O3 -march=native`, data
+already in RAM, one core. How it was measured, and what was tried: [docs/framer.md](docs/framer.md),
+[docs/parser.md](docs/parser.md).
 
 ## Coding conventions
 

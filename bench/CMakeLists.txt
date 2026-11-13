@@ -11,3 +11,6 @@ FetchContent_MakeAvailable(googlebenchmark)
 
 add_executable(bench_framer bench_framer.cpp)
 target_link_libraries(bench_framer PRIVATE itch benchmark::benchmark_main)
+
+add_executable(bench_parser bench_parser.cpp)
+target_link_libraries(bench_parser PRIVATE itch benchmark::benchmark_main)
