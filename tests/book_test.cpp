@@ -1,10 +1,15 @@
 #include "itch/book.hpp"
+#include "itch/messages.hpp"
+#include "itch/parser.hpp"
 #include "itch/types.hpp"
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace {
 
@@ -186,7 +191,147 @@ TEST(BookBaseline, UntrustedStockKeepsBeingUpdated) {
     EXPECT_EQ(books.best_bid(stock), level(1'895'000, 100, 1));
 }
 
-// Still to write: the translator (each message type gives the right Change); malformed -> feed
-// untrusted.
+// --- Translator ---------------------------------------------------------------------
+
+// A book that records what the translator sends it.
+struct RecordingBook {
+    std::vector<Change> changes;
+    std::vector<Locate> untrusted;
+    int feed_untrusted = 0;
+    void apply(Change const& change) { changes.push_back(change); }
+    void mark_untrusted(Locate locate) { untrusted.push_back(locate); }
+    void mark_feed_untrusted() { ++feed_untrusted; }
+};
+
+static_assert(parser::MessageHandler<Translator<RecordingBook>>);
+static_assert(parser::MessageHandler<Translator<Books>>);
+
+parser::Header header(Locate locate = stock) {
+    parser::Header h{};
+    h.locate = locate;
+    return h;
+}
+
+TEST(BookTranslator, AddOrderAndAddOrderWithMPID) {
+    RecordingBook book;
+    Translator translator{book};
+    parser::AddOrder a{};
+    a.header = header();
+    a.order_reference = OrderReference{1};
+    a.buy_sell = BuySell::buy;
+    a.shares = Shares{100};
+    a.price = Price{1'895'000};
+    translator.on_add_order(a);
+
+    parser::AddOrderWithMPID f{};
+    f.header = header();
+    f.order_reference = OrderReference{2};
+    f.buy_sell = BuySell::sell;
+    f.shares = Shares{50};
+    f.price = Price{1'896'000};
+    translator.on_add_order_with_mpid(f);
+
+    EXPECT_EQ(book.changes, (std::vector<Change>{add_order(1, Side::buy, 100, 1'895'000),
+                                                 add_order(2, Side::sell, 50, 1'896'000)}));
+}
+
+TEST(BookTranslator, ExecutedCancelDeleteAndReplace) {
+    RecordingBook book;
+    Translator translator{book};
+
+    parser::OrderExecuted e{};
+    e.header = header();
+    e.order_reference = OrderReference{1};
+    e.executed_shares = Shares{30};
+    translator.on_order_executed(e);
+
+    parser::OrderExecutedWithPrice c{};
+    c.header = header();
+    c.order_reference = OrderReference{1};
+    c.executed_shares = Shares{20};
+    c.execution_price = Price{1'890'000}; // not a book change: ignored
+    translator.on_order_executed_with_price(c);
+
+    parser::OrderCancel x{};
+    x.header = header();
+    x.order_reference = OrderReference{3};
+    x.cancelled_shares = Shares{50};
+    translator.on_order_cancel(x);
+
+    parser::OrderDelete d{};
+    d.header = header();
+    d.order_reference = OrderReference{2};
+    translator.on_order_delete(d);
+
+    parser::OrderReplace u{};
+    u.header = header();
+    u.original_order_reference = OrderReference{1};
+    u.new_order_reference = OrderReference{4};
+    u.shares = Shares{80};
+    u.price = Price{1'895'500};
+    translator.on_order_replace(u);
+
+    EXPECT_EQ(book.changes, (std::vector<Change>{reduce(1, 30), reduce(1, 20), reduce(3, 50),
+                                                 delete_order(2), replace(1, 4, 80, 1'895'500)}));
+}
+
+TEST(BookTranslator, SideNotBuyOrSellMarksTheStockAndSendsNoChange) {
+    RecordingBook book;
+    Translator translator{book};
+    parser::AddOrder a{};
+    a.header = header();
+    a.order_reference = OrderReference{1};
+    a.buy_sell = BuySell{'X'};
+    a.shares = Shares{100};
+    translator.on_add_order(a);
+    EXPECT_TRUE(book.changes.empty());
+    EXPECT_EQ(book.untrusted, std::vector<Locate>{stock});
+    EXPECT_EQ(book.feed_untrusted, 0);
+}
+
+TEST(BookTranslator, MalformedAndUnknownMarkTheFeed) {
+    RecordingBook book;
+    Translator translator{book};
+    std::array<std::byte, 1> const msg{std::byte{'A'}};
+    translator.on_malformed(parser::MessageType::add_order, msg);
+    translator.on_unknown(parser::MessageType{'z'}, msg);
+    EXPECT_EQ(book.feed_untrusted, 2);
+    EXPECT_TRUE(book.changes.empty());
+}
+
+TEST(BookTranslator, OtherMessagesSendNothing) {
+    RecordingBook book;
+    Translator translator{book};
+    translator.on_stock_directory(parser::StockDirectory{});
+    translator.on_system_event(parser::SystemEvent{});
+    translator.on_stock_trading_action(parser::StockTradingAction{});
+    translator.on_trade(parser::Trade{});
+    translator.on_cross_trade(parser::CrossTrade{});
+    std::array<std::byte, 1> const msg{std::byte{'I'}};
+    translator.on_other(parser::MessageType{'I'}, msg);
+    EXPECT_TRUE(book.changes.empty());
+    EXPECT_TRUE(book.untrusted.empty());
+    EXPECT_EQ(book.feed_untrusted, 0);
+}
+
+// The whole chain on bytes: parse -> translator -> oracle. Add Order built by hand from the spec
+// (the same as hand_add_order in parser_test.cpp): locate 13, order 4242, 'S', 300 shares,
+// "AAPL    ", price 1,895,000 ($189.50).
+TEST(BookTranslator, ParseIntoTheOracle) {
+    std::array<std::byte, parser::add_order_size> msg{};
+    std::array<int, parser::add_order_size> const values{
+        0x41, 0x00, 0x0d, 0x00, 0x00, 0x1f, 0x1a, 0xce, 0xd9, 0xf4, 0xd2, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x92, 0x53, 0x00, 0x00, 0x01, 0x2c,
+        0x41, 0x41, 0x50, 0x4c, 0x20, 0x20, 0x20, 0x20, 0x00, 0x1c, 0xea, 0x58};
+    for (std::size_t i = 0; i < msg.size(); ++i) {
+        msg[i] = static_cast<std::byte>(values[i]);
+    }
+    Books books;
+    Translator translator{books};
+    parser::parse(msg, translator);
+    EXPECT_EQ(books.best_ask(stock), level(1'895'000, 300, 1));
+    EXPECT_EQ(books.best_bid(stock), std::nullopt);
+    EXPECT_TRUE(books.book(stock).trusted);
+}
 
 } // namespace

@@ -32,6 +32,8 @@ add_executable(itch_count src/itch_count.cpp)
 target_link_libraries(itch_count PRIVATE itch)
 add_executable(itch_check src/itch_check.cpp)
 target_link_libraries(itch_check PRIVATE itch)
+add_executable(itch_book src/itch_book.cpp)
+target_link_libraries(itch_book PRIVATE itch)
 
 include(FetchContent)
 
@@ -47,7 +49,7 @@ endif()
 # Only our targets: fetched dependencies are not checked.
 if(ITCH_CLANG_TIDY)
     find_program(ITCH_CLANG_TIDY_EXE NAMES clang-tidy-18 clang-tidy REQUIRED)
-    foreach(target itch_count itch_check itch_tests bench_framer bench_parser)
+    foreach(target itch_count itch_check itch_book itch_tests bench_framer bench_parser)
         if(TARGET ${target})
             set_target_properties(${target} PROPERTIES CXX_CLANG_TIDY ${ITCH_CLANG_TIDY_EXE})
         endif()

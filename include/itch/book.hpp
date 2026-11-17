@@ -21,6 +21,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -41,10 +42,12 @@ struct Change {
     Side side{};                 // A, F: the new order's side; U: ignored, the removed one's
     Price price{};
     Shares add_shares{};         // 0 for E, C, X, D
+    bool operator==(Change const&) const = default;
 };
 
 // all_shares: a Shares value meaning "the whole order".
 // Known ambiguity: an E, C or X of exactly this many shares reads as "the whole order" too.
+// None on the full day 12302019 (itch_book, 2026-11-17); the largest A/F/U is 999,999 shares.
 inline constexpr Shares all_shares{0xFFFF'FFFF};
 
 //         remove        add
@@ -55,10 +58,77 @@ inline constexpr Shares all_shares{0xFFFF'FFFF};
 // U       all           the new order (same locate and side as the removed one)
 
 // --- Translator: a parser handler that sends Changes to a book ----------------------
-// template <typename Book> class Translator: satisfies parser::MessageHandler; each on_<type>
-// builds a Change and calls book.apply(change). BuySell 'B'/'S' -> Side; another byte ->
-// book.mark_untrusted(locate), no Change. on_malformed and on_unknown (it might have changed a
-// book): book.mark_feed_untrusted(). Non-book messages (R, S, H, P, Q, other): nothing for now.
+// Book needs apply(Change), mark_untrusted(Locate) and mark_feed_untrusted().
+// - A, F, E, C, X, D, U: one Change each (see the table above).
+// - A side byte not 'B'/'S': mark_untrusted(locate), no Change.
+// - Malformed or unknown (it might have changed a book): mark_feed_untrusted().
+// - R, S, H, P, Q and the other types: nothing for now.
+template <typename Book>
+class Translator {
+public:
+    explicit Translator(Book& book) : book_{&book} {}
+
+    void on_add_order(parser::AddOrder const& m) { add(m); }
+    void on_add_order_with_mpid(parser::AddOrderWithMPID const& m) { add(m); } // the AddOrder part
+    void on_order_executed(parser::OrderExecuted const& m) {
+        reduce(m.header.locate, m.order_reference, m.executed_shares);
+    }
+    void on_order_executed_with_price(parser::OrderExecutedWithPrice const& m) {
+        reduce(m.header.locate, m.order_reference, m.executed_shares);
+    }
+    void on_order_cancel(parser::OrderCancel const& m) {
+        reduce(m.header.locate, m.order_reference, m.cancelled_shares);
+    }
+    void on_order_delete(parser::OrderDelete const& m) {
+        reduce(m.header.locate, m.order_reference, all_shares);
+    }
+    void on_order_replace(parser::OrderReplace const& m) {
+        book_->apply({.locate = m.header.locate,
+                      .remove_ref = m.original_order_reference,
+                      .remove_shares = all_shares,
+                      .add_ref = m.new_order_reference,
+                      .price = m.price,
+                      .add_shares = m.shares});
+    }
+
+    void on_stock_directory(parser::StockDirectory const& /*m*/) {}
+    void on_system_event(parser::SystemEvent const& /*m*/) {}
+    void on_stock_trading_action(parser::StockTradingAction const& /*m*/) {}
+    void on_trade(parser::Trade const& /*m*/) {}
+    void on_cross_trade(parser::CrossTrade const& /*m*/) {}
+    void on_other(parser::MessageType /*type*/, std::span<std::byte const> /*msg*/) {}
+
+    void on_malformed(parser::MessageType /*type*/, std::span<std::byte const> /*msg*/) {
+        book_->mark_feed_untrusted();
+    }
+    void on_unknown(parser::MessageType /*type*/, std::span<std::byte const> /*msg*/) {
+        book_->mark_feed_untrusted();
+    }
+
+private:
+    void add(parser::AddOrder const& m) {
+        Side side{};
+        if (m.buy_sell == BuySell::buy) {
+            side = Side::buy;
+        } else if (m.buy_sell == BuySell::sell) {
+            side = Side::sell;
+        } else [[unlikely]] {
+            book_->mark_untrusted(m.header.locate);
+            return;
+        }
+        book_->apply({.locate = m.header.locate,
+                      .add_ref = m.order_reference,
+                      .side = side,
+                      .price = m.price,
+                      .add_shares = m.shares});
+    }
+
+    void reduce(Locate locate, OrderReference ref, Shares shares) {
+        book_->apply({.locate = locate, .remove_ref = ref, .remove_shares = shares});
+    }
+
+    Book* book_; // a pointer, not a reference: the translator stays assignable
+};
 
 namespace baseline {
 
