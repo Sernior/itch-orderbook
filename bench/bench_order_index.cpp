@@ -116,7 +116,7 @@ public:
         }
         if (change.add_shares != Shares{0}) {
             if (!orders_.insert(change.add_ref,
-                                Order{change.add_shares, 0, change.locate, side})) [[unlikely]] {
+                                Order{change.add_shares, change.price, change.locate, side})) [[unlikely]] {
                 ++errors_;
                 return;
             }

@@ -17,11 +17,11 @@ using itch::book::OrderIndex;
 using itch::book::Side;
 
 Order order(std::uint32_t shares, std::uint16_t locate = 13, Side side = Side::buy) {
-    return Order{Shares{shares}, 0, Locate{locate}, side};
+    return Order{Shares{shares}, Price{1'895'000}, Locate{locate}, side};
 }
 
 bool same(Order const& a, Order const& b) {
-    return a.shares == b.shares && a.level == b.level && a.locate == b.locate &&
+    return a.shares == b.shares && a.price == b.price && a.locate == b.locate &&
            a.side == b.side;
 }
 

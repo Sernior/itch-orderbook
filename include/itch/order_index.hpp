@@ -33,7 +33,7 @@ namespace itch::book {
 // What the fast book keeps per order: 12 bytes.
 struct Order {
     Shares shares;       // > 0 while the order lives
-    std::uint32_t level; // the order's price level in the fast book
+    Price price;         // finds the order's level when shares are removed
     Locate locate;
     Side side;
 };
