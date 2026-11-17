@@ -1,0 +1,159 @@
+#include "itch/book.hpp"
+#include "itch/order_index.hpp"
+#include "itch/types.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <random>
+#include <unordered_map>
+
+namespace {
+
+using namespace itch;
+using itch::book::Order;
+using itch::book::OrderIndex;
+using itch::book::Side;
+
+Order order(std::uint32_t shares, std::uint16_t locate = 13, Side side = Side::buy) {
+    return Order{Shares{shares}, 0, Locate{locate}, side};
+}
+
+bool same(Order const& a, Order const& b) {
+    return a.shares == b.shares && a.level == b.level && a.locate == b.locate &&
+           a.side == b.side;
+}
+
+TEST(OrderIndex, EmptyFindsNothing) {
+    OrderIndex const index;
+    EXPECT_EQ(index.find(OrderReference{1}), OrderIndex::not_found);
+    EXPECT_EQ(index.size(), 0U);
+}
+
+TEST(OrderIndex, InsertThenFind) {
+    OrderIndex index;
+    EXPECT_TRUE(index.insert(OrderReference{42}, order(100, 7, Side::sell)));
+    std::size_t const pos = index.find(OrderReference{42});
+    ASSERT_NE(pos, OrderIndex::not_found);
+    EXPECT_TRUE(same(index.order(pos), order(100, 7, Side::sell)));
+    EXPECT_EQ(index.size(), 1U);
+}
+
+TEST(OrderIndex, DuplicateInsertChangesNothing) {
+    OrderIndex index;
+    EXPECT_TRUE(index.insert(OrderReference{42}, order(100)));
+    EXPECT_FALSE(index.insert(OrderReference{42}, order(50)));
+    EXPECT_TRUE(same(index.order(index.find(OrderReference{42})), order(100)));
+    EXPECT_EQ(index.size(), 1U);
+}
+
+// No ref value is reserved: 0 and the largest u64 are ordinary keys.
+TEST(OrderIndex, ZeroAndMaxAreValidRefs) {
+    OrderIndex index;
+    EXPECT_TRUE(index.insert(OrderReference{0}, order(1)));
+    EXPECT_TRUE(index.insert(OrderReference{UINT64_MAX}, order(2)));
+    EXPECT_TRUE(same(index.order(index.find(OrderReference{0})), order(1)));
+    EXPECT_TRUE(same(index.order(index.find(OrderReference{UINT64_MAX})), order(2)));
+}
+
+TEST(OrderIndex, EraseRemovesOnlyThatRef) {
+    OrderIndex index;
+    index.insert(OrderReference{1}, order(10));
+    index.insert(OrderReference{2}, order(20));
+    index.erase(index.find(OrderReference{1}));
+    EXPECT_EQ(index.find(OrderReference{1}), OrderIndex::not_found);
+    EXPECT_TRUE(same(index.order(index.find(OrderReference{2})), order(20)));
+    EXPECT_EQ(index.size(), 1U);
+}
+
+TEST(OrderIndex, OrderIsWritableInPlace) {
+    OrderIndex index;
+    index.insert(OrderReference{5}, order(100));
+    index.order(index.find(OrderReference{5})).shares = Shares{70};
+    EXPECT_EQ(index.order(index.find(OrderReference{5})).shares, Shares{70});
+}
+
+// The capacity is rounded up to a power of two; the table doubles only past a quarter full.
+TEST(OrderIndex, GrowsOnlyPastAQuarter) {
+    EXPECT_EQ(OrderIndex{1000}.capacity(), 1024U);
+    EXPECT_EQ(OrderIndex{0}.capacity(), 4U);
+    OrderIndex index(4096);
+    for (std::uint32_t i = 1; i <= 1024; ++i) {
+        index.insert(OrderReference{i}, order(i));
+    }
+    EXPECT_EQ(index.capacity(), 4096U);
+    index.insert(OrderReference{1025}, order(1));
+    EXPECT_EQ(index.capacity(), 8192U);
+}
+
+// Growth: many more refs than the initial 1024 slots, all still found afterwards.
+TEST(OrderIndex, GrowsAndKeepsEverything) {
+    OrderIndex index;
+    constexpr std::uint32_t n = 100'000;
+    for (std::uint32_t i = 1; i <= n; ++i) {
+        ASSERT_TRUE(index.insert(OrderReference{i * 7919ULL}, order(i)));
+    }
+    EXPECT_EQ(index.size(), n);
+    for (std::uint32_t i = 1; i <= n; ++i) {
+        std::size_t const pos = index.find(OrderReference{i * 7919ULL});
+        ASSERT_NE(pos, OrderIndex::not_found);
+        EXPECT_EQ(index.order(pos).shares, Shares{i});
+    }
+}
+
+// The same random operations on OrderIndex and std::unordered_map must agree. Keys come mostly
+// from a small range, so the table stays small and crowded: long probe runs, runs that wrap past
+// the end of the table, and erases in the middle of a run (the backward shift).
+TEST(OrderIndex, MatchesUnorderedMapOnRandomOperations) {
+    std::mt19937_64 rng(20261117);
+    OrderIndex index;
+    std::unordered_map<std::uint64_t, Order> model;
+    auto key = [&] {
+        return rng() % 4 == 0 ? rng() : rng() % 600; // 1 in 4 anywhere in u64
+    };
+    for (int step = 0; step < 2'000'000; ++step) {
+        std::uint64_t const k = key();
+        OrderReference const ref{k};
+        std::size_t const pos = index.find(ref);
+        auto const it = model.find(k);
+        ASSERT_EQ(pos == OrderIndex::not_found, it == model.end()) << "step " << step;
+        switch (rng() % 3) {
+            case 0: { // insert
+                Order const o = order(static_cast<std::uint32_t>(rng() % 1000) + 1);
+                ASSERT_EQ(index.insert(ref, o), model.try_emplace(k, o).second);
+                break;
+            }
+            case 1: // erase
+                if (pos != OrderIndex::not_found) {
+                    index.erase(pos);
+                    model.erase(it);
+                }
+                break;
+            default: // read
+                if (pos != OrderIndex::not_found) {
+                    ASSERT_TRUE(same(index.order(pos), it->second)) << "step " << step;
+                }
+                break;
+        }
+        ASSERT_EQ(index.size(), model.size());
+        if (step % 100'000 == 0) { // every key of the model is found with its order
+            for (auto const& [mk, mo] : model) {
+                std::size_t const p = index.find(OrderReference{mk});
+                ASSERT_NE(p, OrderIndex::not_found);
+                ASSERT_TRUE(same(index.order(p), mo));
+            }
+        }
+    }
+}
+
+TEST(OrderIndex, PrefetchChangesNothing) {
+    OrderIndex index;
+    index.insert(OrderReference{3}, order(30));
+    index.prefetch(OrderReference{3});
+    index.prefetch(OrderReference{999}); // absent: still fine
+    EXPECT_EQ(index.size(), 1U);
+    EXPECT_TRUE(same(index.order(index.find(OrderReference{3})), order(30)));
+}
+
+} // namespace

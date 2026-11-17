@@ -1,0 +1,159 @@
+// Order index of the fast book: order reference -> Order, an open-addressing hash table.
+//
+// - The Order lives inside the slot: a lookup touches one place in memory, not a bucket and
+//   then a node as std::unordered_map does.
+// - Fibonacci hashing: home = (ref * 2^64/phi) >> (64 - log2 capacity). Neighbouring refs land
+//   far apart and every bit of the ref counts, unlike ref & mask.
+// - Linear probing; erase shifts later entries back (no tombstones), so probe runs never decay.
+// - No ref value is reserved (the spec only says "day-unique"): a slot is empty when its shares
+//   are 0, which a live order never has.
+// - At most a quarter full: short probe runs, for twice the memory of half full.
+// - The initial capacity is a constructor argument (configuration, chosen before the open, so
+//   no message pays the allocation); past it the table still doubles, so a wrong guess costs
+//   one rehash, never a wrong answer.
+// - prefetch(ref) asks for the ref's home slot ahead of time.
+//
+// Positions returned by find() stay valid until the next insert (which may grow the table) or
+// erase (which may move entries).
+#pragma once
+
+#include "itch/book.hpp"
+#include "itch/types.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+namespace itch::book {
+
+// What the fast book keeps per order: 12 bytes.
+struct Order {
+    Shares shares;       // > 0 while the order lives
+    std::uint32_t level; // the order's price level in the fast book
+    Locate locate;
+    Side side;
+};
+static_assert(sizeof(Order) == 12);
+
+class OrderIndex {
+public:
+    static constexpr std::size_t not_found = static_cast<std::size_t>(-1);
+
+    // `capacity` slots, rounded up to a power of two (at least 4).
+    explicit OrderIndex(std::size_t capacity = 1024) {
+        assert(capacity <= (std::size_t{1} << 62) && "capacity too large");
+        rehash(std::bit_ceil(std::max(capacity, std::size_t{4})));
+    }
+
+    // The position of `ref`, or not_found.
+    [[nodiscard]] std::size_t find(OrderReference ref) const noexcept {
+        for (std::size_t i = home(ref);; i = (i + 1) & mask_) {
+            Entry const& e = entries_[i];
+            if (e.order.shares == Shares{0}) {
+                return not_found;
+            }
+            if (e.ref == ref) {
+                return i;
+            }
+        }
+    }
+
+    // pos: from find(), not not_found.
+    [[nodiscard]] Order& order(std::size_t pos) {
+        assert(pos < entries_.size() && entries_[pos].order.shares != Shares{0});
+        return entries_[pos].order;
+    }
+
+    // Adds `order` under `ref`; false (and no change) if `ref` is already present.
+    bool insert(OrderReference ref, Order const& order) {
+        assert(order.shares != Shares{0} && "a live order has shares");
+        if ((size_ + 1) * 4 > entries_.size()) {
+            rehash(entries_.size() * 2);
+        }
+        for (std::size_t i = home(ref);; i = (i + 1) & mask_) {
+            Entry& e = entries_[i];
+            if (e.order.shares == Shares{0}) {
+                e = Entry{order, ref};
+                ++size_;
+                return true;
+            }
+            if (e.ref == ref) {
+                return false;
+            }
+        }
+    }
+
+    // pos: from find(), not not_found.
+    void erase(std::size_t pos) {
+        assert(pos < entries_.size() && entries_[pos].order.shares != Shares{0});
+        std::size_t hole = pos;
+        // Move each later entry of the run into the hole unless its home lies in (hole, j]:
+        // then it would end up before its home, where find() never looks.
+        for (std::size_t j = (hole + 1) & mask_;; j = (j + 1) & mask_) {
+            Entry const& e = entries_[j];
+            if (e.order.shares == Shares{0}) {
+                break;
+            }
+            std::size_t const k = home(e.ref);
+            if (((j - k) & mask_) >= ((j - hole) & mask_)) {
+                entries_[hole] = e;
+                hole = j;
+            }
+        }
+        entries_[hole].order.shares = Shares{0};
+        --size_;
+    }
+
+    // Asks the CPU to load the home slot of `ref` into the cache; changes nothing.
+    // asm volatile on x86-64: GCC 13 and 14 delete __builtin_prefetch when it is the only
+    // effect of a non-inlined function (GCC PR 109985); with GCC 14 even always_inline did not
+    // keep it. tests/asm/ checks that the instruction is there.
+    void prefetch(OrderReference ref) const noexcept {
+#if defined(__x86_64__)
+        asm volatile("prefetcht0 %0" : : "m"(entries_[home(ref)]));
+#else
+        __builtin_prefetch(&entries_[home(ref)]);
+#endif
+    }
+
+    [[nodiscard]] std::size_t size() const noexcept { return size_; }
+    [[nodiscard]] std::size_t capacity() const noexcept { return entries_.size(); }
+
+private:
+    struct Entry {
+        Order order;
+        OrderReference ref;
+    };
+    static_assert(sizeof(Entry) == 24);
+
+    [[nodiscard]] std::size_t home(OrderReference ref) const noexcept {
+        return static_cast<std::size_t>((std::to_underlying(ref) * 0x9E37'79B9'7F4A'7C15ULL) >>
+                                        shift_);
+    }
+
+    void rehash(std::size_t capacity) {
+        std::vector<Entry> const old = std::exchange(entries_, std::vector<Entry>(capacity));
+        mask_ = capacity - 1;
+        shift_ = 64 - static_cast<unsigned>(std::countr_zero(capacity));
+        for (Entry const& e : old) {
+            if (e.order.shares != Shares{0}) {
+                std::size_t i = home(e.ref);
+                while (entries_[i].order.shares != Shares{0}) {
+                    i = (i + 1) & mask_;
+                }
+                entries_[i] = e;
+            }
+        }
+    }
+
+    std::vector<Entry> entries_;
+    std::size_t mask_ = 0;
+    unsigned shift_ = 64;
+    std::size_t size_ = 0;
+};
+
+} // namespace itch::book
