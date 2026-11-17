@@ -6,7 +6,11 @@
 // directly and two fields of different types cannot be swapped.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <type_traits>
+#include <utility>
 
 namespace itch {
 
@@ -22,4 +26,13 @@ enum class StockSymbol : std::uint64_t {}; // Alpha (8): stock symbol
 enum class Price : std::uint32_t {}; // Price (4), 4 bytes: price in 1/10000ths
 enum class MatchNumber : std::uint64_t {}; // Integer (8): match number
 
+inline constexpr Locate unbound_locate{0};
+
 } // namespace itch
+
+template <>
+struct std::hash<itch::OrderReference> {
+    std::size_t operator()(itch::OrderReference ref) const noexcept {
+        return std::hash<std::underlying_type_t<itch::OrderReference>>{}(std::to_underlying(ref));
+    }
+};
