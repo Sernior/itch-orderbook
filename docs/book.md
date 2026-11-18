@@ -224,9 +224,14 @@ branches are predicted.
 | linear part + branch-free binary search (`cmov`) | 39.6-39.8 / 38.7-39.0 ns against 38.7-39.4 / 37.3-38.4; dropped |
 | branch-free binary search only | 44.5-45.6 / 44.4 ns; dropped |
 | linear part + branch-free binary search prefetching both possible next keys at each step | 2019-12-30: 34.6-34.9 / 33.9-34.3 ns against 34.1-34.2 / 32.8-33.0; 2019-01-30: 33.2-33.4 / 31.9-32.0 against 32.9-33.1 / 31.3-31.4; dropped (the sides are small, the lines are often cached already) |
+| keys in their own array (16 per line) and the last 16 compared at once with AVX-512, aggregates in a parallel array | 0.8 fewer mispredictions per message, 0.67 more L1 misses; GCC 34.5-34.7 against 34.6-34.9 ns, Clang 34.3-34.7 against 32.9-33.2 (2019-12-30); dropped |
 | prefetch of the second reference only for U (a branch) | GCC 0.3-0.6 ns faster, Clang 0.4-1 ns slower; dropped |
 | prefetch of the line holding the reference, for slots across two lines | no change in DRAM loads or time; dropped (the line after the slot is what helped) |
 | no branch on an empty side in the second stage | no change; kept, simpler |
+
+Four of these (the counting search, the two branch-free binary searches, the separate key array)
+removed mispredicted branches without saving time, while each extra cache line cost time: on this
+workload the memory, not the branch predictor, sets the pace.
 
 ## Open questions
 
