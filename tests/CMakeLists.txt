@@ -14,6 +14,7 @@ add_executable(itch_tests
     book_test.cpp
     fast_book_test.cpp
     framer_test.cpp
+    huge_array_test.cpp
     level_book_test.cpp
     order_index_test.cpp
     parser_test.cpp

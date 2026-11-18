@@ -19,6 +19,7 @@
 
 #include "itch/book.hpp"
 #include "itch/constants.hpp"
+#include "itch/huge_array.hpp"
 #include "itch/types.hpp"
 
 #include <algorithm>
@@ -27,7 +28,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <utility>
-#include <vector>
 
 namespace itch::book {
 
@@ -162,7 +162,7 @@ private:
     }
 
     void rehash(std::size_t capacity) {
-        std::vector<Entry> const old = std::exchange(entries_, std::vector<Entry>(capacity));
+        HugeArray<Entry> const old = std::exchange(entries_, HugeArray<Entry>(capacity));
         mask_ = capacity - 1;
         shift_ = 64 - static_cast<unsigned>(std::countr_zero(capacity));
         for (Entry const& e : old) {
@@ -176,7 +176,7 @@ private:
         }
     }
 
-    std::vector<Entry> entries_;
+    HugeArray<Entry> entries_; // huge pages when large, every page touched at construction
     std::size_t mask_ = 0;
     unsigned shift_ = 64;
     std::size_t size_ = 0;
