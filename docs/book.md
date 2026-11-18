@@ -223,6 +223,7 @@ branches are predicted.
 | binary search only | 45.3-45.6 / 43.7-44.2 ns; dropped |
 | linear part + branch-free binary search (`cmov`) | 39.6-39.8 / 38.7-39.0 ns against 38.7-39.4 / 37.3-38.4; dropped |
 | branch-free binary search only | 44.5-45.6 / 44.4 ns; dropped |
+| linear part + branch-free binary search prefetching both possible next keys at each step | 2019-12-30: 34.6-34.9 / 33.9-34.3 ns against 34.1-34.2 / 32.8-33.0; 2019-01-30: 33.2-33.4 / 31.9-32.0 against 32.9-33.1 / 31.3-31.4; dropped (the sides are small, the lines are often cached already) |
 | prefetch of the second reference only for U (a branch) | GCC 0.3-0.6 ns faster, Clang 0.4-1 ns slower; dropped |
 | prefetch of the line holding the reference, for slots across two lines | no change in DRAM loads or time; dropped (the line after the slot is what helped) |
 | no branch on an empty side in the second stage | no change; kept, simpler |
