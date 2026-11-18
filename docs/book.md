@@ -214,6 +214,29 @@ parser's type switch 5%, the side byte in the `Translator` 4%. The branches of `
 (remove part, add part) are under 1%: `apply` is one function called for every type, and these
 branches are predicted.
 
+## 2026-11-18: latency per message
+
+`bench/latency_book.cpp`: the time of `parse()` (`Translator` and `FastBook::apply` included) for
+every message of a day, read with `rdtsc` between two `lfence`, in a log-linear histogram (buckets
+about 6% wide; the numbers are bucket upper bounds). The fences stop the CPU from overlapping one
+message with the next, so these are costs of one message at a time, higher than the throughput
+figures. An empty timed interval costs 20.3 ns and is included in every number: not subtracted.
+Prefetches of later messages are issued outside the timed interval.
+
+Second stage of prefetch, d = 8, ns (GCC; Clang within one bucket except where noted):
+
+| Day | Type | p50 | p90 | p99 | p99.9 | p99.99 | max |
+|---|---|---|---|---|---|---|---|
+| 2019-12-30 | all | 40.7 | 61.2 | 170.3 | 381.8 | 982.1 | 202,424 |
+| | A | 40.7 | 50.9 | 91.9 | 211.3 | 463.6 | 42,741 |
+| | D | 40.7 | 61.2 | 143.0 | 354.5 | 518.2 | 48,492 |
+| | U | 81.6 | 170.3 | 368.1 | 545.5 | 1,364.1 | 36,189 |
+| 2019-01-30 | all | 40.7 | 61.2 | 156.7 (Clang 143.0) | 340.9 | 736.5 (Clang 818.4) | 197,545 |
+
+Without prefetch (2019-12-30, both compilers): all p50 115.8, p90 184.0, p99 409.1, p99.9 545.5,
+p99.99 3,055.8 ns. The maxima (0.2 ms with prefetch, up to 3.4 ms without) were not examined; the
+process was pinned to a core but the core was not isolated from the kernel.
+
 ## Tried, kept or dropped (measured)
 
 | Idea | Result |
@@ -242,4 +265,6 @@ workload the memory, not the branch predictor, sets the pace.
   `reduce()`, while the whole book did not change: not examined.
 - Specializing `apply` per message type (with one call site GCC inlines it and drops the remove
   part): small expected gain, not tried.
-- The per-message latency histogram (p50, p99, p99.9) is not measured yet.
+- The maxima of the latency histogram (0.2 to 3.4 ms): interrupts, page faults or something else,
+  not examined; the core was not isolated.
+- Latency with only a few stocks' books (the warm-cache case) is not measured.

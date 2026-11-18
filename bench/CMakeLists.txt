@@ -20,3 +20,7 @@ target_link_libraries(bench_order_index PRIVATE itch benchmark::benchmark_main)
 
 add_executable(bench_book bench_book.cpp)
 target_link_libraries(bench_book PRIVATE itch benchmark::benchmark_main)
+
+# Not a Google Benchmark: one pass over a day, with a histogram of per-message latency.
+add_executable(latency_book latency_book.cpp)
+target_link_libraries(latency_book PRIVATE itch)
