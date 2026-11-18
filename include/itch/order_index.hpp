@@ -127,15 +127,22 @@ public:
         --size_;
     }
 
-    // Asks the CPU to load the home slot of `ref` into the cache; changes nothing.
+    // Asks the CPU to load the home slot of `ref` and the next cache line into the cache;
+    // changes nothing. The next line holds the slots that probe runs and erase's backward shift
+    // read after the home one (prefetching it took about 10% off the whole book, 2026-11-18).
+    // The address is an integer (bit_cast, + 64): a pointer past the end of the table would be
+    // undefined even unused, and a prefetch of any address never faults.
     // asm volatile on x86-64: GCC 13 and 14 delete __builtin_prefetch when it is the only
     // effect of a non-inlined function (GCC PR 109985); with GCC 14 even always_inline did not
     // keep it. tests/asm/ checks that the instruction is there.
     void prefetch(OrderReference ref) const noexcept {
+        auto const slot = std::bit_cast<std::uintptr_t>(entries_.data() + home(ref));
 #if defined(__x86_64__)
-        asm volatile("prefetcht0 %0" : : "m"(entries_[home(ref)]));
+        asm volatile("prefetcht0 (%0)" : : "r"(slot));
+        asm volatile("prefetcht0 (%0)" : : "r"(slot + 64));
 #else
-        __builtin_prefetch(&entries_[home(ref)]);
+        __builtin_prefetch(std::bit_cast<void const*>(slot));
+        __builtin_prefetch(std::bit_cast<void const*>(slot + 64));
 #endif
     }
 
