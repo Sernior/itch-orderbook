@@ -12,6 +12,7 @@ include(GoogleTest)
 add_executable(itch_tests
     smoke_test.cpp
     book_test.cpp
+    fast_book_test.cpp
     framer_test.cpp
     level_book_test.cpp
     order_index_test.cpp

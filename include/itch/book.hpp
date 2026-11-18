@@ -63,7 +63,7 @@ inline constexpr Shares all_shares{0xFFFF'FFFF};
 // - A, F, E, C, X, D, U: one Change each (see the table above).
 // - A side byte not 'B'/'S': mark_untrusted(locate), no Change.
 // - Malformed or unknown (it might have changed a book): mark_feed_untrusted().
-// - R, S, H, P, Q and the other types: nothing for now.
+// - R: book.reserve(locate), if the book has it. S, H, P, Q and the other types: nothing for now.
 template <typename Book>
 class Translator {
 public:
@@ -92,7 +92,12 @@ public:
                       .add_shares = m.shares});
     }
 
-    void on_stock_directory(parser::StockDirectory const& /*m*/) {}
+    // A book that reserves memory per stock (the fast book) does it here, before the open.
+    void on_stock_directory(parser::StockDirectory const& m) {
+        if constexpr (requires { book_->reserve(m.header.locate); }) {
+            book_->reserve(m.header.locate);
+        }
+    }
     void on_system_event(parser::SystemEvent const& /*m*/) {}
     void on_stock_trading_action(parser::StockTradingAction const& /*m*/) {}
     void on_trade(parser::Trade const& /*m*/) {}
