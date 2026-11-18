@@ -17,3 +17,6 @@ target_link_libraries(bench_parser PRIVATE itch benchmark::benchmark_main)
 
 add_executable(bench_order_index bench_order_index.cpp)
 target_link_libraries(bench_order_index PRIVATE itch benchmark::benchmark_main)
+
+add_executable(bench_book bench_book.cpp)
+target_link_libraries(bench_book PRIVATE itch benchmark::benchmark_main)
