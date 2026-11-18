@@ -1,12 +1,13 @@
 // A fixed-size array for large tables of the book, allocated before the open.
 //
 // - Memory comes from mmap. From 2 MiB up, the block is aligned to 2 MiB and the kernel is asked
-//   for transparent huge pages (madvise(MADV_HUGEPAGE)): fewer TLB misses on random access (with
-//   them the fast book was about 1 ns per message faster, 2026-11-18). It is a request: if the
-//   kernel gives 4 KiB pages, everything works the same, only slower.
+//   for transparent huge pages (madvise(MADV_HUGEPAGE)): fewer TLB misses on random access. It is
+//   a request: if the kernel gives 4 KiB pages, everything works the same, only slower.
 // - Every element is value-initialized (zero bytes) at construction, which also touches every
 //   page: no page fault later, while messages are being applied.
 // - Movable, not copyable. Linux only (mmap, madvise).
+//
+// Design history, measurements and rejected alternatives: docs/book.md.
 #pragma once
 
 #include <bit>

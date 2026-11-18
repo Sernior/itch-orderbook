@@ -11,6 +11,8 @@
 //   it moves the levels behind it (correct, and rare near the best).
 // - reserve(locate) gives both sides of a stock their initial capacity: call it before the open
 //   (at the stock's R message) so no message pays an allocation. A side may still grow past it.
+//
+// Design history, measurements and rejected alternatives: docs/book.md.
 #pragma once
 
 #include "itch/book.hpp"

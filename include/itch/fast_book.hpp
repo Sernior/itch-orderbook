@@ -4,6 +4,8 @@
 // answers: tests and itch_compare check it against the oracle after every message. Memory is
 // reserved before the open: the order index at construction (BookConfig), the levels of a stock
 // at its R message (reserve(), called by the Translator).
+//
+// Design history, measurements and rejected alternatives: docs/book.md.
 #pragma once
 
 #include "itch/book.hpp"

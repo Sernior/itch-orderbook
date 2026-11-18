@@ -15,6 +15,8 @@
 //
 // Positions returned by find() stay valid until the next insert (which may grow the table) or
 // erase (which may move entries).
+//
+// Design history, measurements and rejected alternatives: docs/book.md.
 #pragma once
 
 #include "itch/book.hpp"
@@ -129,7 +131,7 @@ public:
 
     // Asks the CPU to load the home slot of `ref` and the next cache line into the cache;
     // changes nothing. The next line holds the slots that probe runs and erase's backward shift
-    // read after the home one (prefetching it took about 10% off the whole book, 2026-11-18).
+    // read after the home one.
     // The address is an integer (bit_cast, + 64): a pointer past the end of the table would be
     // undefined even unused, and a prefetch of any address never faults.
     // asm volatile on x86-64: GCC 13 and 14 delete __builtin_prefetch when it is the only

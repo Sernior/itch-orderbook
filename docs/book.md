@@ -1,0 +1,239 @@
+# Book: design and measurements
+
+Notes on `include/itch/book.hpp` (the `Change`, the `Translator` and the oracle
+`baseline::Books`), `fast_book.hpp`, `order_index.hpp`, `level_book.hpp`, `book_config.hpp` and
+`huge_array.hpp`: why the book looks the way it does, how it was checked, and what it costs.
+
+Measurement conditions as in [framer.md](framer.md#measurement-conditions), with two days of data:
+
+| Day | Bytes | Messages |
+|---|---|---|
+| `12302019.NASDAQ_ITCH50` (2019-12-30) | 8,251,407,909 | 268,744,780 |
+| `01302019.NASDAQ_ITCH50` (2019-01-30) | 11,245,883,092 | 368,366,634 |
+
+"ns per message" is always the whole pipeline over a whole day: framer, parser, `Translator` and
+book, the file mapped with `mmap` + `MAP_POPULATE`. Benchmarks: `bench/bench_book.cpp` (the book)
+and `bench/bench_order_index.cpp` (the order index alone, a book without levels), one iteration
+per day, with `bench/replay.hpp` for the input and the replay loops. Correctness tools:
+`itch_book` (the oracle on a day, with checks) and `itch_compare` (the fast book against the
+oracle after every message).
+
+## The job
+
+Rebuild every stock's book from the order messages (A, F, E, C, X, D, U): for each side, price
+levels with total shares and number of orders; queries for the best bid and ask. Prices and
+references are trusted only as far as the spec promises.
+
+## 2026-11-17: design
+
+**One operation for every message: the `Change`.** Each book message becomes "remove n shares from
+an order, then add a new order", either part possibly empty:
+
+| Message | Remove | Add |
+|---|---|---|
+| A, F | none | the new order |
+| E, C | n executed | none |
+| X | n cancelled | none |
+| D | all | none |
+| U | all | the new order, on the removed order's side |
+
+The `Translator` (a parser handler) turns each decoded message into a `Change`; both books take
+`Change`s. One translator serves both, and the two books can be compared message by message.
+
+**`all_shares` is the largest `Shares` value** and means "the whole order", so
+`min(remove, order.shares)` needs no special case. An E, C or X of exactly 0xFFFF'FFFF shares would
+read as "the whole order" too: none on either day (`itch_book`), and the largest A, F or U is
+999,999 shares.
+
+**Only what the spec guarantees becomes a constraint of the code.** Order references are 8 bytes
+and day-unique; the spec's revision history shows that "the order reference number is increasing"
+was removed in 2009. The book is correct for any reference, any price and any order of arrival.
+Observed values (ranges, peaks) are used to evaluate designs and to choose defaults, never as
+limits.
+
+**The book's side is its own type.** `Side` is 0 (buy) or 1 (sell); the wire's 'B'/'S' stays in
+the parser. The `Translator` converts and rejects any other byte, so a `Change` cannot carry an
+invalid side, and 0/1 is also an index.
+
+**Two levels of trust.** A structural error (malformed message, unknown type, truncated file) makes
+the whole feed untrusted. A meaning error with intact structure (unknown reference, an order on
+another stock, more shares removed than the order has, a reused reference, a side byte that is not
+'B'/'S', locate 0 on a book message) makes only that stock untrusted. An untrusted stock keeps being
+updated: untrusted means "no prices until recovered", not "thrown away".
+
+## 2026-11-17: the oracle
+
+`baseline::Books`: `std::map` levels per side (bids with `std::greater<>`, so the best of both is
+`begin()`), a `std::unordered_map` of orders, one book per locate. Simple enough to be obviously
+correct; it is what the fast book is compared with.
+
+`itch_book` runs it on a whole day and checks it. Both days: feed trusted, no stock untrusted, no
+live order at the end, no crossed book in continuous trading.
+
+**Crossed books while a stock reopens.** At first 634 messages on 9 stocks of 2019-12-30 left a
+book crossed (bid above ask) during market hours. All 19 episodes started within 1.2 ms of a stock
+entering the trading state after a halt or a LULD pause, and the number of episodes matched the
+number of reopenings (MKD 7 and 7, ARDS 3 and 3). On CETXP the messages show why: the cross (Q, type
+'H') and the state (H 'T') have the same timestamp, but part of the cross's executions (C) arrive
+58 us later; until then the book is crossed. So after each entry into trading a stock is
+"reopening" until its book is first not crossed; a cross outside that is a failure. 2019-01-30:
+61 crossed messages while reopening, on 1 stock. Locked books (bid equal to ask) in continuous
+trading are counted, not investigated: 8 messages on 3 stocks, and 2 on 1 stock.
+
+**Cost: 188-205 ns per message.** `perf` (GCC): 1,019 cycles and 397 instructions per message
+(IPC 0.39); the hot instructions are pointer chasing in the hash buckets and down the trees.
+Without levels (orders only) 98.5 ns, so about half is the hash of orders and half the trees.
+Transparent huge pages for the heap (`GLIBC_TUNABLES=glibc.malloc.hugetlb=1`): 165.5 ns.
+
+## 2026-11-17: the order index
+
+`OrderIndex`, order reference -> `Order` (12 bytes: shares, price, locate, side):
+
+- **Open addressing, the `Order` inside the slot** (24 bytes with the reference): a lookup touches
+  one place in memory, not a bucket and then a node.
+- **Fibonacci hashing**: the reference times 2^64/phi (`GOLDEN_RATIO_64`), the high bits kept.
+  Neighbouring references land far apart and every bit counts; libstdc++'s `std::hash<uint64_t>` is
+  the identity, which with a power-of-two table would be `ref & mask`.
+- **Linear probing, backward-shift erase**: no tombstones, so probe runs never decay over a day.
+- **No reference value reserved**: a slot is empty when its shares are 0, which a live order never
+  has. Shares change only through `reduce()`, which erases the order at 0.
+- **At most a quarter full**, and the initial capacity comes from `BookConfig` (below).
+
+Orders only (`bench_order_index`, 2026-11-17, GCC / Clang):
+
+| Index | 2019-12-30 | 2019-01-30 |
+|---|---|---|
+| `std::unordered_map` | 100.1-100.3 / 96.9-97.0 | 94.4 / 91.5 |
+| open addressing, at most half full | 45.9-46.3 / 45.0-45.1 | 43.5-43.7 / 42.4-42.7 |
+| open addressing, at most a quarter full | 37.8 / 38.9 | 37.0 / - |
+
+**Tombstones instead of the backward shift** (exploratory variant, not kept): 54.5 / 53.7 ns on the
+first day, and the purges of tombstones took 4 s in total, the longest 84 ms, paid by a single
+message. Without the purges it looked faster per operation, but it ended with a table twice as
+large; with the same size the backward shift wins. **At most an eighth full**: 36.3 ns, twice the
+memory again, so a quarter is kept.
+
+**Initial capacity: configuration, not a limit.** Growing the table during the day costs a rehash
+(the longest 37 ms at half load). `BookConfig::order_capacity` is chosen before the open: the mean
+of the two days' peaks of live orders (1,924,078 and 1,742,866) times 4, rounded up to 2^23 slots
+(192 MiB). Past it the table still doubles and stays correct.
+
+### Prefetching ahead
+
+The framer knows the next messages before `parse()` needs them. A ring keeps the last `d` framed
+messages; when a message enters it, the slot of its order reference (offset 11 in every order
+message; for U also the new reference at offset 19) is prefetched, `d` messages before the message
+is applied. The order of the messages does not change. On a live feed the same works with the
+messages already received, without waiting to fill the ring.
+
+Orders only, quarter load, 2019-12-30 (GCC / Clang, 2026-11-18): no prefetch 32.5 / 39.6;
+d = 1 30.2 / 32.7; d = 4 23.0 / 24.0; d = 16 18.9 / 19.8; d = 32 23.3 / 24.8.
+
+**GCC deletes `__builtin_prefetch` there.** With GCC 13.3 the first version had no prefetch
+instruction in the binary: when a non-inlined function's only effect is `__builtin_prefetch`, the
+mod/ref analysis treats it as having no effect and the call is removed (`-fno-ipa-modref` keeps
+it; a 10-line C reproducer gives the same with GCC 14.2; this is GCC PR 109985). `always_inline`
+on the chain fixed GCC 13 but not GCC 14. The prefetch is an `asm volatile("prefetcht0 ...")` on
+x86-64, and `tests/asm/` fails if the instruction or the call disappears.
+
+## 2026-11-18: the levels
+
+`LevelBook`: for each stock and side, a vector of levels (key, number of orders, total; 16 bytes)
+sorted by key, the best at the back.
+
+- **key = price for bids, ~price for asks**, so the highest bid and the lowest ask are both at the
+  back: one comparison and one code path for both sides, for every 32-bit price.
+- **Search from the back** for 8 levels (one cache line), then binary search on the rest.
+- **The price is kept in the `Order`**, so a remove finds its level by (locate, side, price); no
+  handle to keep valid while levels move.
+- **`reserve()` at the stock's R message** gives both sides `BookConfig::levels_per_side` (256).
+
+Where adds and removes land, counted from the best level (`std::map` book, both days):
+
+| Depth | Adds 12-30 | Adds 01-30 | Emptied levels 12-30 | Emptied levels 01-30 |
+|---|---|---|---|---|
+| 0 | 47.3% | 48.1% | 31.1% | 31.9% |
+| at most 8 | 81.6% | 84.5% | 64.0% | 69.7% |
+| at most 64 | 97.4% | 98.8% | 94.4% | 98.0% |
+| above 1024 | 0.05% | 0.04% | 0.02% | 0.002% |
+
+31% of adds create a level. A side had on average about 159 levels when an order was added; the
+largest had 4,227.
+
+## 2026-11-18: the fast book
+
+`FastBook` = `OrderIndex` + `LevelBook`, with the oracle's rules and the same queries.
+
+**Checks.** A differential test applies random `Change`s, errors included but rare and spread
+over 64 stocks (an untrusted stock stays untrusted and would hide later errors), to the fast book
+and the oracle, and compares the touched stock after every step; three deliberate bugs (no
+stock check, no "more than it has" check, wrong side for U) each made it fail. `itch_compare`, the
+two books side by side after every message: 263,241,937 `Change`s on 2019-12-30 and 363,118,215 on
+2019-01-30, no difference, same feed trust and live orders.
+
+**Cost**, 2019-12-30 (GCC / Clang, ns per message):
+
+| Step | ns per message |
+|---|---|
+| oracle | 203.8 / 205.7 |
+| fast book, no prefetch | 70.1 / 69.1 |
+| prefetch of the order slots, d = 8 | 41.6 / 39.7 |
+| second stage for the levels | 38.6-38.9 / 37.1-37.5 |
+| plus the line after the order slot | 34.7-35.1 / 33.6-33.8 |
+| plus huge pages for the order index | **34.4-34.5 / 32.7-32.8** |
+
+2019-01-30, last step: **32.7-33.3 / 31.1-31.4**.
+
+**Second stage.** In `FastBook::apply` the time was in two loads the first prefetch did not cover:
+the header of the stock's level vector and the best end of it. When a message enters the ring, the
+headers of its stock are prefetched too (their address depends only on the locate, offset 1 of
+every message); halfway, when they have arrived, the best line of both sides (the message does not
+say the side for E, C, X, D). `run_ahead2` in `bench/replay.hpp`.
+
+**The next line of the order slot.** Zen 4 counters showed 0.17 loads per message still waiting for
+DRAM, and IBS load latencies put them in the order index after the home slot: probe runs, and
+`erase`'s backward shift, which always reads the next slot. Prefetching the line after the slot
+(address + 64) took demand DRAM loads from about 44 to 25 million and about 10% off the time.
+
+**Huge pages.** `HugeArray` maps the order index with `mmap`, aligned to 2 MiB, asks for
+transparent huge pages (`madvise`) and touches every page at construction: 0.5-1.2 ns with
+prefetch, 4-5 ns without. With the whole heap on huge pages (glibc's tunable, before `HugeArray`)
+dTLB misses went from about 620 million to under 2 million per day. If the
+kernel gives 4 KiB pages it works the same, slower. A production system would rather reserve
+explicit huge pages (`vm.nr_hugepages`, `MAP_HUGETLB`).
+
+**Prefetch distance.** `BookConfig::prefetch_distance` (8): about memory latency divided by the
+time per message, a property of the machine. `bench_book` sweeps 4, 8, 16 and 24; 8 was the best
+on this machine, 4 to 24 within 10%.
+
+**Where the time goes now** (GCC, 2019-12-30, second stage, before huge pages; per message): 190
+cycles, 313 instructions, 3.14 mispredicted branches, 0.10 loads waiting for DRAM, 5.8 L1 misses in
+flight on average. Mispredicted branches by place (IBS): the level search 65% (whether a level
+exists on an add, the exit of the linear part, the binary part), the order index probe 7.5%, the
+parser's type switch 5%, the side byte in the `Translator` 4%. The branches of `apply` itself
+(remove part, add part) are under 1%: `apply` is one function called for every type, and these
+branches are predicted.
+
+## Tried, kept or dropped (measured)
+
+| Idea | Result |
+|---|---|
+| `reduce(pos, n)` erasing inside the index instead of setting shares from outside | no measurable cost on the book; kept (shares cannot reach 0 from outside) |
+| level search counting the levels above the price in the last 8, no loop exit | 0.5 fewer mispredictions per message; GCC within noise, Clang 3 to 6 ns slower (it vectorizes with AVX-512 gathers); dropped |
+| binary search only | 45.3-45.6 / 43.7-44.2 ns; dropped |
+| linear part + branch-free binary search (`cmov`) | 39.6-39.8 / 38.7-39.0 ns against 38.7-39.4 / 37.3-38.4; dropped |
+| branch-free binary search only | 44.5-45.6 / 44.4 ns; dropped |
+| prefetch of the second reference only for U (a branch) | GCC 0.3-0.6 ns faster, Clang 0.4-1 ns slower; dropped |
+| prefetch of the line holding the reference, for slots across two lines | no change in DRAM loads or time; dropped (the line after the slot is what helped) |
+| no branch on an empty side in the second stage | no change; kept, simpler |
+
+## Open questions
+
+- Why prefetch distances above 16 get slower (more misses in flight than useful is a hypothesis).
+- Why the branch-free binary search does not lower the mispredictions IBS gives to the binary part.
+- Why the counting level search stays slower with Clang even without the gathers.
+- The orders-only benchmark with GCC moved from 32.4 to 37.3 ns when its adapter started calling
+  `reduce()`, while the whole book did not change: not examined.
+- Specializing `apply` per message type (with one call site GCC inlines it and drops the remove
+  part): small expected gain, not tried.
+- The per-message latency histogram (p50, p99, p99.9) is not measured yet.

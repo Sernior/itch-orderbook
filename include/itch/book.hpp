@@ -9,6 +9,8 @@
 // Trust: a structure error (malformed message) makes the whole feed untrusted; a meaning error with
 // intact structure (unknown order, shares below zero) makes only that stock untrusted. Untrusted
 // means "no prices until recovered", not "thrown away".
+//
+// Design history, measurements and rejected alternatives: docs/book.md.
 #pragma once
 
 #include "itch/constants.hpp"
@@ -48,7 +50,7 @@ struct Change {
 
 // all_shares: a Shares value meaning "the whole order".
 // Known ambiguity: an E, C or X of exactly this many shares reads as "the whole order" too.
-// None on the full day 12302019 (itch_book, 2026-11-17); the largest A/F/U is 999,999 shares.
+// None on 12302019 or 01302019 (itch_book); the largest A/F/U is 999,999 shares on both.
 inline constexpr Shares all_shares{0xFFFF'FFFF};
 
 //         remove        add
