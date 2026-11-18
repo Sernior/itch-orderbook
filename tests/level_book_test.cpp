@@ -79,6 +79,18 @@ TEST(LevelBook, StocksAndSidesAreSeparate) {
     EXPECT_EQ(book.best(stock, Side::sell), std::nullopt);
 }
 
+// The prefetch hints read nothing they change, on empty and non-empty sides.
+TEST(LevelBook, PrefetchChangesNothing) {
+    LevelBook book;
+    book.prefetch_sides(stock);
+    book.prefetch_best(stock); // both sides empty
+    book.add(stock, Side::buy, Price{1'895'000}, Shares{100});
+    book.prefetch_sides(stock);
+    book.prefetch_best(stock);
+    EXPECT_EQ(book.best(stock, Side::buy), quote(1'895'000, 100, 1));
+    EXPECT_EQ(book.best(stock, Side::sell), std::nullopt);
+}
+
 // The same random adds and removes on LevelBook and on std::map (the oracle's layout) must give
 // the same levels. Prices span a few hundred values, so sides grow far past linear_steps and the
 // binary search runs; one stock in eight gets prices from all of u32.

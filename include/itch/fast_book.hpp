@@ -84,6 +84,8 @@ public:
 
     // Asks for the order's slot ahead of time (see OrderIndex::prefetch).
     void prefetch(OrderReference ref) const noexcept { orders_.prefetch(ref); }
+    void prefetch_sides(Locate locate) const noexcept { levels_.prefetch_sides(locate); }
+    void prefetch_best(Locate locate) const noexcept { levels_.prefetch_best(locate); }
 
     [[nodiscard]] std::optional<Quote> best_bid(Locate locate) const {
         return levels_.best(locate, Side::buy);

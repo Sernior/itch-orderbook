@@ -94,6 +94,22 @@ public:
         return Quote{price_of(side, b.key), b.total, b.orders};
     }
 
+    // Prefetch, stage 1: the two vector headers of a stock (data pointer and size of each side).
+    // Their address depends only on the locate, so nothing is read.
+    void prefetch_sides(Locate locate) const noexcept {
+        prefetch_line(&books_[std::to_underlying(locate)]);
+    }
+    // Prefetch, stage 2: the best end of both sides. Reads the headers, so call it after stage 1
+    // had time to bring them in.
+    // No branch on an empty side: it prefetches the start of the (empty) buffer instead, a useless
+    // but harmless request (a prefetch never faults, even on a null pointer).
+    void prefetch_best(Locate locate) const noexcept {
+        for (auto const& levels : books_[std::to_underlying(locate)]) {
+            std::size_t const n = levels.size();
+            prefetch_line(levels.data() + (n == 0 ? 0 : n - 1));
+        }
+    }
+
     // Every level of a side, best last. For tests and comparisons.
     [[nodiscard]] std::span<Level const> levels(Locate locate, Side side) const {
         return books_[std::to_underlying(locate)][std::to_underlying(side)];
@@ -107,6 +123,15 @@ public:
     }
 
 private:
+    template <typename T>
+    static void prefetch_line(T const* p) noexcept {
+#if defined(__x86_64__)
+        asm volatile("prefetcht0 %0" : : "m"(*p)); // see OrderIndex::prefetch
+#else
+        __builtin_prefetch(p);
+#endif
+    }
+
     static std::uint32_t mask(Side side) noexcept {
         return 0U - static_cast<std::uint32_t>(std::to_underlying(side)); // buy 0, sell all ones
     }

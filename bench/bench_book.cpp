@@ -19,7 +19,7 @@
 
 namespace {
 
-template <typename Book>
+template <typename Book, bool TwoStages = false>
 void BM_Day(benchmark::State& state) {
     auto const in = itch::bench::input();
     if (in.empty()) {
@@ -33,8 +33,13 @@ void BM_Day(benchmark::State& state) {
         state.ResumeTiming();
         std::int64_t n = 0;
         if constexpr (requires(Book const& b) { b.prefetch(itch::OrderReference{}); }) {
-            n = distance == 0 ? itch::bench::run(in, *book)
-                              : itch::bench::run_ahead(in, *book, distance);
+            if (distance == 0) {
+                n = itch::bench::run(in, *book);
+            } else if constexpr (TwoStages) {
+                n = itch::bench::run_ahead2(in, *book, distance);
+            } else {
+                n = itch::bench::run_ahead(in, *book, distance);
+            }
         } else {
             n = itch::bench::run(in, *book); // no prefetch(): the oracle
         }
@@ -53,6 +58,7 @@ void BM_Day(benchmark::State& state) {
 void BM_Oracle(benchmark::State& state) { BM_Day<itch::book::baseline::Books>(state); }
 void BM_Fast(benchmark::State& state) { BM_Day<itch::book::FastBook>(state); }
 void BM_FastPrefetch(benchmark::State& state) { BM_Day<itch::book::FastBook>(state); }
+void BM_FastPrefetch2(benchmark::State& state) { BM_Day<itch::book::FastBook, true>(state); }
 
 } // namespace
 
@@ -62,6 +68,12 @@ BENCHMARK(BM_Fast)->Arg(0)->Iterations(1)->Unit(benchmark::kSecond);
 // the book uses is BookConfig::prefetch_distance.
 BENCHMARK(BM_FastPrefetch)
     ->Arg(4)
+    ->Arg(8)
+    ->Arg(16)
+    ->Arg(24)
+    ->Iterations(1)
+    ->Unit(benchmark::kSecond);
+BENCHMARK(BM_FastPrefetch2)
     ->Arg(8)
     ->Arg(16)
     ->Arg(24)
