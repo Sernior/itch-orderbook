@@ -8,6 +8,7 @@
 // Prints AAPL's best bid and ask at the end of market hours.
 // Usage: itch_book <itch-file>
 #include "itch/book.hpp"
+#include "itch/constants.hpp"
 #include "itch/framer.hpp"
 #include "itch/messages.hpp"
 #include "itch/parser.hpp"
@@ -40,7 +41,7 @@ using itch::book::Translator;
 using itch::book::baseline::Books;
 
 constexpr StockSymbol aapl{0x4141'504c'2020'2020}; // "AAPL    "
-constexpr std::size_t locates = 65536;
+constexpr std::size_t locates = LOCATE_COUNT;
 constexpr std::size_t examples = 3;
 
 double dollars(Price price) { return static_cast<double>(std::to_underlying(price)) / 10000.0; }

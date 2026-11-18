@@ -11,6 +11,7 @@
 // means "no prices until recovered", not "thrown away".
 #pragma once
 
+#include "itch/constants.hpp"
 #include "itch/messages.hpp"
 #include "itch/types.hpp"
 
@@ -222,7 +223,7 @@ public:
     }
     void mark_feed_untrusted() { feed_trusted_ = false; }
 
-    // Queries. Locate is 16 bits and books_ has 65536 entries: every locate is in range.
+    // Queries. books_ has LOCATE_COUNT entries: every locate is in range.
     [[nodiscard]] Book const& book(Locate locate) const {
         return books_[std::to_underlying(locate)];
     }
@@ -269,7 +270,7 @@ private:
     }
 
     std::unordered_map<OrderReference, Order> orders_;
-    std::vector<Book> books_ = std::vector<Book>(65536); // indexed by locate
+    std::vector<Book> books_ = std::vector<Book>(LOCATE_COUNT); // indexed by locate
     bool feed_trusted_ = true;
 };
 

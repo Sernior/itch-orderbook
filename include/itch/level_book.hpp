@@ -14,6 +14,7 @@
 #pragma once
 
 #include "itch/book.hpp"
+#include "itch/constants.hpp"
 #include "itch/types.hpp"
 
 #include <algorithm>
@@ -139,7 +140,7 @@ private:
 
     std::size_t levels_per_side_;
     std::vector<std::array<std::vector<Level>, 2>> books_ =
-        std::vector<std::array<std::vector<Level>, 2>>(65536); // indexed by locate, then side
+        std::vector<std::array<std::vector<Level>, 2>>(LOCATE_COUNT); // by locate, then side
 };
 
 } // namespace itch::book

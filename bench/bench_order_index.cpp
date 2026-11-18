@@ -8,6 +8,7 @@
 // - BM_FastPrefetch/d: OrderIndex, with each message's slots prefetched d messages ahead.
 // Every variant reports the same counters (inserted, removed, live); they must match.
 #include "itch/book.hpp"
+#include "itch/book_config.hpp"
 #include "itch/framer.hpp"
 #include "itch/order_index.hpp"
 #include "itch/parser.hpp"
@@ -39,9 +40,8 @@ using itch::book::Order;
 using itch::book::OrderIndex;
 using itch::book::Side;
 
-// Initial capacity of OrderIndex: the mean of the peak live orders of the two days we have
-// (12302019: 1,924,078; 01302019: 1,742,866), times 4 for the quarter load, rounded up.
-constexpr std::size_t kCapacity = std::size_t{1} << 23;
+// Initial capacity of OrderIndex: the book configuration (see book_config.hpp).
+constexpr std::size_t kCapacity = itch::book::BookConfig{}.order_capacity;
 
 std::span<std::byte const> input() {
     static std::span<std::byte const> const data = [] {
@@ -115,8 +115,8 @@ public:
             }
         }
         if (change.add_shares != Shares{0}) {
-            if (!orders_.insert(change.add_ref,
-                                Order{change.add_shares, change.price, change.locate, side})) [[unlikely]] {
+            Order const order{change.add_shares, change.price, change.locate, side};
+            if (!orders_.insert(change.add_ref, order)) [[unlikely]] {
                 ++errors_;
                 return;
             }

@@ -18,6 +18,7 @@
 #pragma once
 
 #include "itch/book.hpp"
+#include "itch/constants.hpp"
 #include "itch/types.hpp"
 
 #include <algorithm>
@@ -87,9 +88,8 @@ public:
         }
     }
 
-    // pos: from find(), not not_found.
+    // pos: from find(), not not_found. The caller may have set the order's shares to 0 already.
     void erase(std::size_t pos) {
-        assert(pos < entries_.size() && entries_[pos].order.shares != Shares{0});
         std::size_t hole = pos;
         // Move each later entry of the run into the hole unless its home lies in (hole, j]:
         // then it would end up before its home, where find() never looks.
@@ -131,7 +131,7 @@ private:
     static_assert(sizeof(Entry) == 24);
 
     [[nodiscard]] std::size_t home(OrderReference ref) const noexcept {
-        return static_cast<std::size_t>((std::to_underlying(ref) * 0x9E37'79B9'7F4A'7C15ULL) >>
+        return static_cast<std::size_t>((std::to_underlying(ref) * GOLDEN_RATIO_64) >>
                                         shift_);
     }
 
