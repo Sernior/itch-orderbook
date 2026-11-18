@@ -58,6 +58,8 @@ void BM_FastPrefetch(benchmark::State& state) { BM_Day<itch::book::FastBook>(sta
 
 BENCHMARK(BM_Oracle)->Arg(0)->Iterations(1)->Unit(benchmark::kSecond);
 BENCHMARK(BM_Fast)->Arg(0)->Iterations(1)->Unit(benchmark::kSecond);
+// The argument is the prefetch distance d. The sweep finds the best d on this machine; the value
+// the book uses is BookConfig::prefetch_distance.
 BENCHMARK(BM_FastPrefetch)
     ->Arg(4)
     ->Arg(8)

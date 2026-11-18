@@ -73,7 +73,9 @@ void prefetch_refs(std::span<std::byte const> msg, Book const& book) {
 }
 
 // Like run(), but the framer stays `distance` (1..64) messages ahead of parse(): a ring holds the
-// messages framed but not yet applied, and each is prefetched when it enters the ring.
+// messages framed but not yet applied, and each is prefetched when it enters the ring. The order
+// of the messages does not change. On a live feed the same works with the messages already
+// received (never wait to fill the ring). See BookConfig::prefetch_distance for the value.
 template <typename Book>
 [[gnu::noinline]] std::int64_t run_ahead(std::span<std::byte const> in, Book& book,
                                          std::size_t distance) {
