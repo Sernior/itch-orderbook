@@ -67,11 +67,28 @@ TEST(OrderIndex, EraseRemovesOnlyThatRef) {
     EXPECT_EQ(index.size(), 1U);
 }
 
-TEST(OrderIndex, OrderIsWritableInPlace) {
+TEST(OrderIndex, ReduceKeepsTheOrderUntilItsLastShare) {
     OrderIndex index;
     index.insert(OrderReference{5}, order(100));
-    index.order(index.find(OrderReference{5})).shares = Shares{70};
+    auto const partial = index.reduce(index.find(OrderReference{5}), Shares{30});
+    EXPECT_EQ(partial.removed, 30U);
+    EXPECT_FALSE(partial.gone);
     EXPECT_EQ(index.order(index.find(OrderReference{5})).shares, Shares{70});
+    auto const last = index.reduce(index.find(OrderReference{5}), Shares{70});
+    EXPECT_EQ(last.removed, 70U);
+    EXPECT_TRUE(last.gone);
+    EXPECT_EQ(index.find(OrderReference{5}), OrderIndex::not_found);
+    EXPECT_EQ(index.size(), 0U);
+}
+
+// More than the order has: only what it has is removed, and the order is gone.
+TEST(OrderIndex, ReduceClampsAtTheOrdersShares) {
+    OrderIndex index;
+    index.insert(OrderReference{5}, order(40));
+    auto const r = index.reduce(index.find(OrderReference{5}), Shares{0xFFFF'FFFF});
+    EXPECT_EQ(r.removed, 40U);
+    EXPECT_TRUE(r.gone);
+    EXPECT_EQ(index.size(), 0U);
 }
 
 // The capacity is rounded up to a power of two; the table doubles only past a quarter full.

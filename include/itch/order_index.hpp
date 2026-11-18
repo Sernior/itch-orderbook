@@ -63,8 +63,8 @@ public:
         }
     }
 
-    // pos: from find(), not not_found.
-    [[nodiscard]] Order& order(std::size_t pos) {
+    // pos: from find(), not not_found. Read only: shares change through reduce().
+    [[nodiscard]] Order const& order(std::size_t pos) const {
         assert(pos < entries_.size() && entries_[pos].order.shares != Shares{0});
         return entries_[pos].order;
     }
@@ -86,6 +86,25 @@ public:
                 return false;
             }
         }
+    }
+
+    struct Reduced {
+        std::uint32_t removed; // min(n, the order's shares)
+        bool gone;             // the order had no shares left and was erased
+    };
+
+    // Removes up to n shares from the order at pos (from find(), not not_found) and erases it
+    // when none are left: the shares of an indexed order never reach 0 from outside.
+    Reduced reduce(std::size_t pos, Shares n) {
+        Shares& shares = entries_[pos].order.shares;
+        std::uint32_t const had = std::to_underlying(shares);
+        std::uint32_t const removed = std::min(std::to_underlying(n), had);
+        shares = Shares{had - removed};
+        bool const gone = removed == had;
+        if (gone) {
+            erase(pos);
+        }
+        return Reduced{removed, gone};
     }
 
     // pos: from find(), not not_found. The caller may have set the order's shares to 0 already.

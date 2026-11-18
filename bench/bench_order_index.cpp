@@ -40,9 +40,18 @@ struct StdOrders {
     using Handle = std::unordered_map<OrderReference, Order>::iterator;
     Handle find(OrderReference ref) { return map.find(ref); }
     bool valid(Handle h) const { return h != map.end(); }
-    static Order& order(Handle h) { return h->second; }
+    static Order const& order(Handle h) { return h->second; }
+    // Removes up to n shares, erasing the order when none are left; returns what was removed.
+    std::uint32_t reduce(Handle h, std::uint32_t n) {
+        std::uint32_t const had = std::to_underlying(h->second.shares);
+        std::uint32_t const removed = std::min(n, had);
+        h->second.shares = Shares{had - removed};
+        if (removed == had) {
+            map.erase(h);
+        }
+        return removed;
+    }
     bool insert(OrderReference ref, Order const& o) { return map.try_emplace(ref, o).second; }
-    void erase(Handle h) { map.erase(h); }
     void prefetch(OrderReference /*ref*/) const {}
     [[nodiscard]] std::size_t size() const { return map.size(); }
 };
@@ -52,9 +61,9 @@ struct FastOrders {
     using Handle = std::size_t;
     [[nodiscard]] Handle find(OrderReference ref) const { return index.find(ref); }
     static bool valid(Handle h) { return h != OrderIndex::not_found; }
-    Order& order(Handle h) { return index.order(h); }
+    [[nodiscard]] Order const& order(Handle h) const { return index.order(h); }
+    std::uint32_t reduce(Handle h, std::uint32_t n) { return index.reduce(h, Shares{n}).removed; }
     bool insert(OrderReference ref, Order const& o) { return index.insert(ref, o); }
-    void erase(Handle h) { index.erase(h); }
     void prefetch(OrderReference ref) const { index.prefetch(ref); }
     [[nodiscard]] std::size_t size() const { return index.size(); }
 };
@@ -75,15 +84,8 @@ public:
                 ++errors_;
                 return;
             }
-            Order& o = orders_.order(h);
-            auto const removed = std::min(std::to_underlying(change.remove_shares),
-                                          std::to_underlying(o.shares));
-            o.shares = Shares{std::to_underlying(o.shares) - removed};
-            removed_ += removed;
-            side = o.side;
-            if (o.shares == Shares{0}) {
-                orders_.erase(h);
-            }
+            side = orders_.order(h).side; // read before reduce(), which may erase the order
+            removed_ += orders_.reduce(h, std::to_underlying(change.remove_shares));
         }
         if (change.add_shares != Shares{0}) {
             Order const order{change.add_shares, change.price, change.locate, side};

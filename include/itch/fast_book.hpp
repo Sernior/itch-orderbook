@@ -42,7 +42,7 @@ public:
                 untrust(change.locate);
                 return;
             }
-            Order& order = orders_.order(pos);
+            Order const order = orders_.order(pos); // a copy: reduce() may erase the slot
             if (order.locate != change.locate) [[unlikely]] {
                 untrust(change.locate);
                 return;
@@ -51,15 +51,9 @@ public:
                 [[unlikely]] {
                 untrust(change.locate);
             }
-            auto const removed = std::min(std::to_underlying(change.remove_shares),
-                                          std::to_underlying(order.shares));
-            order.shares = Shares{std::to_underlying(order.shares) - removed};
-            bool const gone = order.shares == Shares{0};
+            auto const [removed, gone] = orders_.reduce(pos, change.remove_shares);
             side = order.side;
             levels_.remove(order.locate, order.side, order.price, removed, gone);
-            if (gone) {
-                orders_.erase(pos);
-            }
         }
 
         if (change.add_shares != Shares{0}) {
