@@ -1,17 +1,31 @@
 #!/usr/bin/env bash
-# Downloads the reference trading day (NASDAQ TotalView-ITCH 5.0, 2019-12-30) into data/ and
-# checks it. About 3.5 GB to download and 8.25 GB once decompressed. Safe to run again: it skips
-# what is already there and complete.
+# Downloads a trading day of NASDAQ TotalView-ITCH 5.0 into data/ and checks it. Safe to run
+# again: it skips what is already there and complete.
 #
-# Usage: scripts/fetch_data.sh
+# Usage: scripts/fetch_data.sh [day]
+#   12302019 (default): the reference day, 2019-12-30. 3.5 GB download, 8.25 GB on disk.
+#   01302019: the second day the measurements use, 2019-01-30. 4.8 GB download, 11.2 GB on disk.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-URL='https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/12302019.NASDAQ_ITCH50.gz'
-GZ=data/12302019.NASDAQ_ITCH50.gz
-RAW=data/12302019.NASDAQ_ITCH50
-GZ_BYTES=3524013057    # published size of the archive
-RAW_BYTES=8251407909   # 268,744,780 messages, checked with itch_count
+DAY=${1:-12302019}
+case "$DAY" in
+    12302019)
+        GZ_BYTES=3524013057    # published size of the archive
+        RAW_BYTES=8251407909   # 268,744,780 messages, checked with itch_count
+        ;;
+    01302019)
+        GZ_BYTES=4764426091
+        RAW_BYTES=11245883092  # 368,366,634 messages, checked with itch_check
+        ;;
+    *)
+        echo "fetch_data: unknown day $DAY (known: 12302019, 01302019)" >&2
+        exit 2
+        ;;
+esac
+URL="https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/$DAY.NASDAQ_ITCH50.gz"
+GZ=data/$DAY.NASDAQ_ITCH50.gz
+RAW=data/$DAY.NASDAQ_ITCH50
 
 size() { stat --dereference -c %s "$1"; }
 
@@ -41,4 +55,4 @@ if [[ "$(size "$RAW")" != "$RAW_BYTES" ]]; then
     echo "fetch_data: $RAW has $(size "$RAW") bytes, expected $RAW_BYTES" >&2
     exit 1
 fi
-echo "fetch_data: done. Check the content with: build/gcc-release/itch_count $RAW"
+echo "fetch_data: done. Check the content with: build/gcc-release/itch_check $RAW"

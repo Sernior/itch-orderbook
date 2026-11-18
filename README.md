@@ -25,6 +25,7 @@ cmake --preset gcc-asan && cmake --build --preset gcc-asan && ctest --preset gcc
 
 ```
 scripts/fetch_data.sh                                    # 3.5 GB download, 8.25 GB on disk, in data/
+scripts/fetch_data.sh 01302019                           # optional second day: 4.8 GB, 11.2 GB
 build/gcc-release/itch_count data/12302019.NASDAQ_ITCH50  # 268,744,780 messages
 build/gcc-release/itch_check data/12302019.NASDAQ_ITCH50  # parser checks, prints OK
 ITCH_FILE=data/12302019.NASDAQ_ITCH50 build/gcc-release/bench/bench_framer
