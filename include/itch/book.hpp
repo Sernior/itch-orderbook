@@ -94,7 +94,8 @@ public:
                       .add_shares = m.shares});
     }
 
-    // A book that reserves memory per stock (the fast book) does it here, before the open.
+    // A book that reserves memory per stock would do it here, before the open (none does now: the
+    // fast book takes all of its memory at construction).
     void on_stock_directory(parser::StockDirectory const& m) {
         if constexpr (requires { book_->reserve(m.header.locate); }) {
             book_->reserve(m.header.locate);

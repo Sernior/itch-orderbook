@@ -1,8 +1,8 @@
-// Configuration of the fast book: what to reserve before the open, so no message pays an
-// allocation, and how far ahead to prefetch. These are performance settings, not limits: past
-// them the structures grow and stay correct. The sizes come from the two days we have (a real
+// Configuration of the fast book: what to take before the open, so no message pays an
+// allocation, and how far ahead to prefetch. The sizes come from the two days we have (a real
 // deployment would take them from recent history, for example the last two or three months);
-// the prefetch distance depends on the machine.
+// the prefetch distance depends on the machine. Past order_capacity the order index grows; past
+// level_growth a stock that needs a new level is marked untrusted.
 #pragma once
 
 #include <cstddef>
@@ -14,9 +14,13 @@ struct BookConfig {
     // times 4 for the quarter load, rounded up to a power of two.
     std::size_t order_capacity = std::size_t{1} << 23;
 
-    // Levels reserved per side of each stock, at its R message: the mean side had ~159 levels
-    // when an order was added (both days; the largest 4,227). To be measured with the full book.
+    // The fixed block of levels of each side of every possible stock (LOCATE_COUNT): 256 levels
+    // of 16 bytes, 512 MiB. The mean side had ~159 levels when an order was added (both days);
+    // 200-285 sides a day grew past 256, the largest to 4,227.
     std::size_t levels_per_side = 256;
+
+    // The growth arena, for sides past their fixed block: 2^22 levels, 64 MiB.
+    std::size_t level_growth = std::size_t{1} << 22;
 
     // How many messages ahead of the one being applied the replay loop prefetches order slots
     // (bench/replay.hpp, run_ahead). A slot must arrive from memory before its message is

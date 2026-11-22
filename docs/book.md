@@ -289,6 +289,49 @@ Rehashes of the order index: none (peak live orders 1,924,078 and 1,742,866, a q
 capacity is 2,097,152). One isolated run of 2019-12-30 was noisier (p99.9 463.6, 21,977 over 1 µs)
 with no cause recorded; the repeat was in line with the table.
 
+## 2026-11-22: levels without the heap
+
+The levels took their memory from the heap: two 4 KiB `malloc`s at each R message (2.5-2.7 µs,
+two page faults) and a new `malloc` whenever a side grew past 256 levels during the day. Now all
+of it is taken at construction, in `HugeArray`s (every page touched, huge pages):
+
+- every side of every possible stock (`LOCATE_COUNT`, a limit of the spec) has a fixed block of
+  `levels_per_side` (256) levels: 512 MiB;
+- a side that fills its block moves to one twice as large in a growth arena (`level_growth`,
+  2^22 levels, 64 MiB); the old block is not reused;
+- the headers (pointer, size, capacity: 16 bytes) are a `HugeArray` too, so `std::vector` is gone
+  (it is not trivially copyable); a stock's two headers take 32 bytes, never across two lines.
+
+The spec sets no limit on levels per side, so the growth arena can run out. Then the new level is
+refused and `FastBook` marks the stock untrusted, as for an error in the feed; a later remove that
+finds no level only confirms it. Growth arena used: 301,568 levels on 2019-12-30, 230,400 on
+2019-01-30 (7% and 5%); no stock untrusted. `itch_compare`: 0 differences on both days, GCC and
+Clang.
+
+`bench_book`, ns per message, before and after, interleaved on the isolated core:
+
+| | 2019-12-30 GCC | 2019-12-30 Clang | 2019-01-30 GCC | 2019-01-30 Clang |
+|---|---|---|---|---|
+| before | 34.3-34.5 | 32.7-32.9 | 32.4-32.8 | 30.9-31.1 |
+| after | 33.5-33.7 | 32.5 | 31.7-31.8 | 30.6 |
+
+With Clang 18 the first version was 0.3-1.2 ns slower than before: once `LevelBook::remove`
+returned a bool, Clang stopped inlining it into `FastBook::apply` (a profile showed it as a
+separate function). `[[gnu::always_inline]]` on it gives the row above; GCC is the same with or
+without it.
+
+`latency_book` on the isolated core, before -> after (ranges over GCC and Clang runs; ns unless
+noted):
+
+| | page faults in the run | R p50 | over 1 µs | p99.99 | max |
+|---|---|---|---|---|---|
+| 2019-12-30 | 18,557 -> 0-14 | 2,510-2,619 -> 20.3 | 10,826-20,335 -> 940-2,479 | 573-928 -> 518-627 | 80-197 µs -> 17-162 µs |
+| 2019-01-30 | 17,997 -> 0-1 | 2,728 -> 20.3 | 10,399-10,417 -> 1,110-1,275 | 464-491 -> 464-491 | 26-193 µs -> 12-21 µs |
+
+An R now costs the empty timed interval. p50 to p99.9 do not change. 2019-12-30 is noisy from run
+to run: the 162 µs maximum comes from a run with 14 voluntary context switches and 14 page faults,
+not examined.
+
 ## Tried, kept or dropped (measured)
 
 | Idea | Result |
@@ -304,6 +347,7 @@ with no cause recorded; the repeat was in line with the table.
 | prefetch of the line holding the reference, for slots across two lines | no change in DRAM loads or time; dropped (the line after the slot is what helped) |
 | no branch on an empty side in the second stage | no change; kept, simpler |
 | both sides' vector headers of a stock aligned to one cache line (`alignas(64)`, 48 to 64 bytes) | 2019-12-30: 34.1 / 32.4-32.5 ns against 34.1-34.4 / 32.4-32.6; 2019-01-30: 31.8-31.9 / 30.1-30.3 against 32.0-32.9 / 30.4-30.5; at most 0.3 ns, within noise; not kept |
+| `LevelBook::grow` out of line (`noinline`), Clang | 0.1-0.8 ns faster than inlined, unstable, still slower than before the change; not kept (`always_inline` on `remove` was the cause) |
 | no load check in `OrderIndex::insert` (no rehash; the table could fill up and a lookup would never end) | GCC 34.4-34.8 / 33.0-33.1 ns against 34.4-34.5 / 32.8 (2019-12-30 / 2019-01-30), Clang 32.4-32.5 / 30.6-31.2 against 32.8 / 31.0-31.6: at most 0.4 ns with Clang, none with GCC; the rehash moved out of line as a cold function changes nothing either; the check stays |
 
 Four of these (the counting search, the two branch-free binary searches, the separate key array)

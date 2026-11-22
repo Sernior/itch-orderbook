@@ -9,25 +9,28 @@
 // - Search from the back: most adds and removes happen near the best price. After `linear_steps`
 //   levels the search turns binary, so a deep level costs O(log n) to find; inserting or erasing
 //   it moves the levels behind it (correct, and rare near the best).
-// - reserve(locate) gives both sides of a stock their initial capacity: call it before the open
-//   (at the stock's R message) so no message pays an allocation. A side may still grow past it.
+// - No heap. All memory is taken and touched at construction, in HugeArrays: every side of every
+//   possible stock (LOCATE_COUNT, a limit of the spec) has a fixed block of `levels_per_side`
+//   levels, and a side that fills its block moves to one twice as large taken from a second,
+//   growth arena (the old block is not reused). The spec sets no limit on levels per side, so
+//   the growth arena can run out: add() then refuses the level and returns false, and the caller
+//   marks the stock untrusted. Its size comes from configuration.
 //
 // Design history, measurements and rejected alternatives: docs/book.md.
 #pragma once
 
 #include "itch/book.hpp"
 #include "itch/constants.hpp"
+#include "itch/huge_array.hpp"
 #include "itch/types.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <utility>
-#include <vector>
 
 namespace itch::book {
 
@@ -50,72 +53,96 @@ class LevelBook {
 public:
     static constexpr std::size_t linear_steps = 8; // one cache line of levels
 
-    explicit LevelBook(std::size_t levels_per_side = 256) : levels_per_side_{levels_per_side} {}
-
-    void reserve(Locate locate) {
-        for (auto& side : books_[std::to_underlying(locate)]) {
-            side.reserve(levels_per_side_);
+    // levels_per_side: the fixed block of each side (at least 1). growth_levels: the growth
+    // arena. Both in levels (16 bytes each), both below 2^32.
+    LevelBook(std::size_t levels_per_side, std::size_t growth_levels)
+        : fixed_(LOCATE_COUNT * 2 * levels_per_side), growth_(growth_levels),
+          sides_(LOCATE_COUNT * 2) {
+        assert(levels_per_side >= 1 && levels_per_side <= UINT32_MAX &&
+               growth_levels <= UINT32_MAX);
+        for (std::size_t i = 0; i < sides_.size(); ++i) {
+            sides_[i] = SideLevels{fixed_.data() + (i * levels_per_side), 0,
+                                   static_cast<std::uint32_t>(levels_per_side)};
         }
     }
 
-    // One more order of `shares` at `price`: the level is created if missing.
-    void add(Locate locate, Side side, Price price, Shares shares) {
-        std::vector<Level>& levels = side_of(locate, side);
+    // One more order of `shares` at `price`: the level is created if missing. False if a new
+    // level was needed and the side is full and the growth arena has no room: nothing changes.
+    [[nodiscard]] bool add(Locate locate, Side side, Price price, Shares shares) {
+        SideLevels& s = side_of(locate, side);
         std::uint32_t const k = key(side, price);
-        auto const [pos, found] = position(levels, k);
+        auto const [pos, found] = position(s, k);
         if (found) {
-            Level& level = levels[pos];
+            Level& level = s.data[pos];
             ++level.orders;
             level.total += std::to_underlying(shares);
-        } else {
-            levels.insert(levels.begin() + static_cast<std::ptrdiff_t>(pos),
-                          Level{k, 1, std::to_underlying(shares)});
+            return true;
         }
+        if (s.size == s.capacity && !grow(s)) [[unlikely]] {
+            return false;
+        }
+        Level* const end = s.data + s.size;
+        std::copy_backward(s.data + pos, end, end + 1); // one place towards the back
+        s.data[pos] = Level{k, 1, std::to_underlying(shares)};
+        ++s.size;
+        return true;
     }
 
     // `removed` shares leave the level at `price`; if `order_gone`, so does one order, and the
-    // level is erased when its last order goes. Precondition: the level exists (a live order is
-    // in it).
-    void remove(Locate locate, Side side, Price price, std::uint32_t removed, bool order_gone) {
-        std::vector<Level>& levels = side_of(locate, side);
-        auto const [pos, found] = position(levels, key(side, price));
-        assert(found && "a live order always has its level");
-        Level& level = levels[pos];
+    // level is erased when its last order goes. False if there is no level at `price`: a live
+    // order always has its level, unless add() refused it (the stock is untrusted then).
+    // always_inline: when remove() began returning a bool, Clang 18 stopped inlining it into
+    // FastBook::apply, 0.3-1.2 ns per message slower (2026-11-22).
+    [[nodiscard, gnu::always_inline]] bool remove(Locate locate, Side side, Price price,
+                                                  std::uint32_t removed, bool order_gone) {
+        SideLevels& s = side_of(locate, side);
+        auto const [pos, found] = position(s, key(side, price));
+        if (!found) [[unlikely]] {
+            return false;
+        }
+        Level& level = s.data[pos];
         level.total -= removed;
         if (order_gone && --level.orders == 0) {
-            levels.erase(levels.begin() + static_cast<std::ptrdiff_t>(pos));
+            std::copy(s.data + pos + 1, s.data + s.size, s.data + pos); // one place forward
+            --s.size;
         }
+        return true;
     }
 
     [[nodiscard]] std::optional<Quote> best(Locate locate, Side side) const {
-        auto const& levels = books_[std::to_underlying(locate)][std::to_underlying(side)];
-        if (levels.empty()) {
+        SideLevels const& s = sides_[index(locate, side)];
+        if (s.size == 0) {
             return std::nullopt;
         }
-        Level const& b = levels.back();
+        Level const& b = s.data[s.size - 1];
         return Quote{price_of(side, b.key), b.total, b.orders};
     }
 
-    // Prefetch, stage 1: the two vector headers of a stock (data pointer and size of each side).
+    // Prefetch, stage 1: the two headers of a stock (32 bytes, never across two cache lines).
     // Their address depends only on the locate, so nothing is read.
     void prefetch_sides(Locate locate) const noexcept {
-        prefetch_line(&books_[std::to_underlying(locate)]);
+        prefetch_line(&sides_[index(locate, Side::buy)]);
     }
     // Prefetch, stage 2: the best end of both sides. Reads the headers, so call it after stage 1
     // had time to bring them in.
-    // No branch on an empty side: it prefetches the start of the (empty) buffer instead, a useless
-    // but harmless request (a prefetch never faults, even on a null pointer).
+    // No branch on an empty side: it prefetches the start of the (empty) block instead, a useless
+    // but harmless request.
     void prefetch_best(Locate locate) const noexcept {
-        for (auto const& levels : books_[std::to_underlying(locate)]) {
-            std::size_t const n = levels.size();
-            prefetch_line(levels.data() + (n == 0 ? 0 : n - 1));
+        for (Side const side : {Side::buy, Side::sell}) {
+            SideLevels const& s = sides_[index(locate, side)];
+            prefetch_line(s.data + (s.size == 0 ? 0 : s.size - 1));
         }
     }
 
     // Every level of a side, best last. For tests and comparisons.
     [[nodiscard]] std::span<Level const> levels(Locate locate, Side side) const {
-        return books_[std::to_underlying(locate)][std::to_underlying(side)];
+        SideLevels const& s = sides_[index(locate, side)];
+        return {s.data, s.size};
     }
+
+    // Levels of the growth arena taken so far, and its size.
+    [[nodiscard]] std::size_t growth_used() const noexcept { return growth_used_; }
+    [[nodiscard]] std::size_t growth_capacity() const noexcept { return growth_.size(); }
 
     [[nodiscard]] static std::uint32_t key(Side side, Price price) noexcept {
         return std::to_underlying(price) ^ mask(side);
@@ -138,8 +165,34 @@ private:
         return 0U - static_cast<std::uint32_t>(std::to_underlying(side)); // buy 0, sell all ones
     }
 
-    std::vector<Level>& side_of(Locate locate, Side side) {
-        return books_[std::to_underlying(locate)][std::to_underlying(side)];
+    // The levels of one side: a block in fixed_ or in growth_, best last. Trivially copyable,
+    // so the headers live in a HugeArray too.
+    struct SideLevels {
+        Level* data;
+        std::uint32_t size;
+        std::uint32_t capacity;
+    };
+    static_assert(sizeof(SideLevels) == 16);
+
+    // Both sides of a stock are next to each other: 32 bytes, aligned to 32.
+    static std::size_t index(Locate locate, Side side) noexcept {
+        return (std::size_t{std::to_underlying(locate)} * 2) + std::to_underlying(side);
+    }
+    SideLevels& side_of(Locate locate, Side side) { return sides_[index(locate, side)]; }
+
+    // Moves a full side to a block twice as large from the growth arena. False if there is no
+    // room: nothing changes.
+    bool grow(SideLevels& s) {
+        std::size_t const capacity = std::size_t{s.capacity} * 2;
+        if (capacity > growth_.size() - growth_used_) {
+            return false;
+        }
+        Level* const block = growth_.data() + growth_used_;
+        growth_used_ += capacity;
+        std::copy(s.data, s.data + s.size, block);
+        s.data = block;
+        s.capacity = static_cast<std::uint32_t>(capacity);
+        return true;
     }
 
     struct Position {
@@ -148,8 +201,9 @@ private:
     };
 
     // Linear from the back for linear_steps levels, then binary on the rest.
-    static Position position(std::vector<Level> const& levels, std::uint32_t k) {
-        std::size_t i = levels.size();
+    static Position position(SideLevels const& s, std::uint32_t k) {
+        Level const* const levels = s.data;
+        std::size_t i = s.size;
         std::size_t const stop = i > linear_steps ? i - linear_steps : 0;
         while (i > stop && levels[i - 1].key > k) {
             --i;
@@ -158,16 +212,16 @@ private:
             return levels[i - 1].key == k ? Position{i - 1, true} : Position{i, false};
         }
         // All of [stop, size) are above k: search [0, stop).
-        auto const first = levels.begin();
-        auto const it = std::lower_bound(first, first + static_cast<std::ptrdiff_t>(stop), k,
-                                         [](Level const& l, std::uint32_t v) { return l.key < v; });
-        auto const index = static_cast<std::size_t>(it - first);
+        Level const* const it = std::lower_bound(
+            levels, levels + stop, k, [](Level const& l, std::uint32_t v) { return l.key < v; });
+        auto const index = static_cast<std::size_t>(it - levels);
         return Position{index, index < stop && it->key == k};
     }
 
-    std::size_t levels_per_side_;
-    std::vector<std::array<std::vector<Level>, 2>> books_ =
-        std::vector<std::array<std::vector<Level>, 2>>(LOCATE_COUNT); // by locate, then side
+    HugeArray<Level> fixed_;      // LOCATE_COUNT * 2 blocks of levels_per_side
+    HugeArray<Level> growth_;     // blocks of sides past their fixed block, taken in order
+    std::size_t growth_used_ = 0; // levels of growth_ taken
+    HugeArray<SideLevels> sides_; // by locate, then side
 };
 
 } // namespace itch::book

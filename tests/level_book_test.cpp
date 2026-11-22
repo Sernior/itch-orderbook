@@ -22,73 +22,107 @@ using itch::book::Quote;
 using itch::book::Side;
 
 constexpr Locate stock{13};
+// Small blocks, so the tests grow sides past them.
+constexpr std::size_t per_side = 4;
+constexpr std::size_t growth = std::size_t{1} << 20;
 
 std::optional<Quote> quote(std::uint32_t price, std::uint64_t total, std::uint32_t orders) {
     return Quote{Price{price}, total, orders};
 }
 
 TEST(LevelBook, EmptySideHasNoBest) {
-    LevelBook const book;
+    LevelBook const book(per_side, growth);
     EXPECT_EQ(book.best(stock, Side::buy), std::nullopt);
     EXPECT_EQ(book.best(stock, Side::sell), std::nullopt);
 }
 
 TEST(LevelBook, BestIsHighestBidAndLowestAsk) {
-    LevelBook book;
-    book.add(stock, Side::buy, Price{1'000'000}, Shares{10});
-    book.add(stock, Side::buy, Price{1'000'100}, Shares{20});
-    book.add(stock, Side::sell, Price{1'000'300}, Shares{30});
-    book.add(stock, Side::sell, Price{1'000'200}, Shares{40});
+    LevelBook book(per_side, growth);
+    EXPECT_TRUE(book.add(stock, Side::buy, Price{1'000'000}, Shares{10}));
+    EXPECT_TRUE(book.add(stock, Side::buy, Price{1'000'100}, Shares{20}));
+    EXPECT_TRUE(book.add(stock, Side::sell, Price{1'000'300}, Shares{30}));
+    EXPECT_TRUE(book.add(stock, Side::sell, Price{1'000'200}, Shares{40}));
     EXPECT_EQ(book.best(stock, Side::buy), quote(1'000'100, 20, 1));
     EXPECT_EQ(book.best(stock, Side::sell), quote(1'000'200, 40, 1));
 }
 
 TEST(LevelBook, SamePriceAddsUp) {
-    LevelBook book;
-    book.add(stock, Side::buy, Price{1'895'000}, Shares{100});
-    book.add(stock, Side::buy, Price{1'895'000}, Shares{50});
+    LevelBook book(per_side, growth);
+    EXPECT_TRUE(book.add(stock, Side::buy, Price{1'895'000}, Shares{100}));
+    EXPECT_TRUE(book.add(stock, Side::buy, Price{1'895'000}, Shares{50}));
     EXPECT_EQ(book.best(stock, Side::buy), quote(1'895'000, 150, 2));
     EXPECT_EQ(book.levels(stock, Side::buy).size(), 1U);
 }
 
 TEST(LevelBook, LastOrderGoneErasesTheLevel) {
-    LevelBook book;
-    book.add(stock, Side::sell, Price{1'896'000}, Shares{200});
-    book.add(stock, Side::sell, Price{1'897'000}, Shares{100});
-    book.remove(stock, Side::sell, Price{1'896'000}, 50, false); // partial: the order stays
+    LevelBook book(per_side, growth);
+    EXPECT_TRUE(book.add(stock, Side::sell, Price{1'896'000}, Shares{200}));
+    EXPECT_TRUE(book.add(stock, Side::sell, Price{1'897'000}, Shares{100}));
+    EXPECT_TRUE(book.remove(stock, Side::sell, Price{1'896'000}, 50, false)); // the order stays
     EXPECT_EQ(book.best(stock, Side::sell), quote(1'896'000, 150, 1));
-    book.remove(stock, Side::sell, Price{1'896'000}, 150, true); // the order is gone
+    EXPECT_TRUE(book.remove(stock, Side::sell, Price{1'896'000}, 150, true)); // the order is gone
     EXPECT_EQ(book.best(stock, Side::sell), quote(1'897'000, 100, 1));
 }
 
 // The key covers every 32-bit price: 0 and the largest value sort right on both sides.
 TEST(LevelBook, ExtremePrices) {
-    LevelBook book;
+    LevelBook book(per_side, growth);
     for (Side const side : {Side::buy, Side::sell}) {
-        book.add(stock, side, Price{0}, Shares{1});
-        book.add(stock, side, Price{0xFFFF'FFFF}, Shares{2});
+        EXPECT_TRUE(book.add(stock, side, Price{0}, Shares{1}));
+        EXPECT_TRUE(book.add(stock, side, Price{0xFFFF'FFFF}, Shares{2}));
     }
     EXPECT_EQ(book.best(stock, Side::buy), quote(0xFFFF'FFFF, 2, 1));
     EXPECT_EQ(book.best(stock, Side::sell), quote(0, 1, 1));
 }
 
 TEST(LevelBook, StocksAndSidesAreSeparate) {
-    LevelBook book;
-    book.add(stock, Side::buy, Price{100}, Shares{1});
+    LevelBook book(per_side, growth);
+    EXPECT_TRUE(book.add(stock, Side::buy, Price{100}, Shares{1}));
     EXPECT_EQ(book.best(Locate{14}, Side::buy), std::nullopt);
     EXPECT_EQ(book.best(stock, Side::sell), std::nullopt);
 }
 
 // The prefetch hints read nothing they change, on empty and non-empty sides.
 TEST(LevelBook, PrefetchChangesNothing) {
-    LevelBook book;
+    LevelBook book(per_side, growth);
     book.prefetch_sides(stock);
     book.prefetch_best(stock); // both sides empty
-    book.add(stock, Side::buy, Price{1'895'000}, Shares{100});
+    EXPECT_TRUE(book.add(stock, Side::buy, Price{1'895'000}, Shares{100}));
     book.prefetch_sides(stock);
     book.prefetch_best(stock);
     EXPECT_EQ(book.best(stock, Side::buy), quote(1'895'000, 100, 1));
     EXPECT_EQ(book.best(stock, Side::sell), std::nullopt);
+}
+
+// A side past its fixed block moves to the growth arena: block 4, then 8, then 16.
+TEST(LevelBook, GrowsPastItsBlock) {
+    LevelBook book(per_side, growth);
+    for (std::uint32_t p = 0; p < 10; ++p) {
+        EXPECT_TRUE(book.add(stock, Side::buy, Price{(p * 7) % 10}, Shares{p + 1})); // any order
+    }
+    auto const got = book.levels(stock, Side::buy);
+    ASSERT_EQ(got.size(), 10U);
+    for (std::uint32_t p = 0; p < 10; ++p) {
+        EXPECT_EQ(LevelBook::price_of(Side::buy, got[p].key), Price{p}); // best (9) last
+    }
+    EXPECT_EQ(book.growth_used(), 8U + 16U);
+    EXPECT_EQ(book.best(stock, Side::sell), std::nullopt); // the other side is untouched
+}
+
+// With no room left, a new level is refused and nothing changes; existing levels still work, and
+// removing at a price with no level says so.
+TEST(LevelBook, FullArenaRefusesNewLevels) {
+    LevelBook book(2, 4); // fixed block 2, growth room for one block of 4
+    for (std::uint32_t p = 1; p <= 4; ++p) {
+        EXPECT_TRUE(book.add(stock, Side::sell, Price{p}, Shares{10}));
+    }
+    EXPECT_EQ(book.growth_used(), 4U);
+    EXPECT_FALSE(book.add(stock, Side::sell, Price{5}, Shares{10})); // needs a block of 8
+    EXPECT_EQ(book.levels(stock, Side::sell).size(), 4U);
+    EXPECT_TRUE(book.add(stock, Side::sell, Price{1}, Shares{5})); // an existing level
+    EXPECT_EQ(book.best(stock, Side::sell), quote(1, 15, 2));
+    EXPECT_FALSE(book.remove(stock, Side::sell, Price{5}, 10, true));
+    EXPECT_TRUE(book.add(Locate{14}, Side::sell, Price{5}, Shares{10})); // other sides: own blocks
 }
 
 // The same random adds and removes on LevelBook and on std::map (the oracle's layout) must give
@@ -96,7 +130,7 @@ TEST(LevelBook, PrefetchChangesNothing) {
 // binary search runs; one stock in eight gets prices from all of u32.
 TEST(LevelBook, MatchesMapsOnRandomOperations) {
     std::mt19937_64 rng(20261118);
-    LevelBook book(4);
+    LevelBook book(per_side, growth);
     struct Model {
         std::map<std::uint32_t, std::pair<std::uint64_t, std::uint32_t>, std::greater<>> bids;
         std::map<std::uint32_t, std::pair<std::uint64_t, std::uint32_t>> asks;
@@ -131,7 +165,7 @@ TEST(LevelBook, MatchesMapsOnRandomOperations) {
                        : 1'000'000 + static_cast<std::uint32_t>(rng() % 400);
             std::uint32_t const shares = static_cast<std::uint32_t>(rng() % 1000) + 1;
             Locate const locate{static_cast<std::uint16_t>(s + 1)};
-            book.add(locate, side, Price{price}, Shares{shares});
+            ASSERT_TRUE(book.add(locate, side, Price{price}, Shares{shares}));
             auto& agg = side == Side::buy ? model[s].bids[price] : model[s].asks[price];
             agg.first += shares;
             ++agg.second;
@@ -141,7 +175,7 @@ TEST(LevelBook, MatchesMapsOnRandomOperations) {
             Live& l = live[o];
             std::uint32_t const removed = static_cast<std::uint32_t>(rng() % l.shares) + 1;
             bool const gone = removed == l.shares;
-            book.remove(l.locate, l.side, Price{l.price}, removed, gone);
+            ASSERT_TRUE(book.remove(l.locate, l.side, Price{l.price}, removed, gone));
             std::size_t const s = std::to_underlying(l.locate) - 1U;
             auto erase = [&](auto& levels) {
                 auto it = levels.find(l.price);

@@ -42,7 +42,6 @@ std::optional<Quote> as_quote(std::optional<baseline::PriceLevel> const& p) {
 // The Book of the Translator: both books get every call.
 class Both {
 public:
-    void reserve(Locate locate) { fast_.reserve(locate); }
     void apply(Change const& change) {
         oracle_.apply(change);
         fast_.apply(change);

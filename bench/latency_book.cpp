@@ -467,6 +467,12 @@ int main(int argc, char** argv) {
     }
     std::printf("peak live orders %zu (rehashes: none if under a quarter of the capacity, %zu)\n",
                 h->peak_orders, itch::book::BookConfig{}.order_capacity / 4);
+    std::size_t untrusted = 0;
+    for (std::size_t l = 0; l < itch::LOCATE_COUNT; ++l) {
+        untrusted += book->trusted(itch::Locate{static_cast<std::uint16_t>(l)}) ? 0 : 1;
+    }
+    std::printf("level growth arena: %zu of %zu levels used; untrusted stocks %zu\n",
+                book->levels().growth_used(), book->levels().growth_capacity(), untrusted);
     print_thread_events(r0, r1, i0, i1, cpu);
     print_depth(*h, itch::book::BookConfig{}.levels_per_side);
     std::printf("messages over %.0f ns: %zu%s\n", slow_ns, h->slow.size(),

@@ -1,9 +1,9 @@
 // The fast book: OrderIndex (ref -> order) + LevelBook (price levels), with the oracle's rules.
 //
 // Same input as baseline::Books (apply(Change), mark_untrusted, mark_feed_untrusted) and the same
-// answers: tests and itch_compare check it against the oracle after every message. Memory is
-// reserved before the open: the order index at construction (BookConfig), the levels of a stock
-// at its R message (reserve(), called by the Translator).
+// answers: tests and itch_compare check it against the oracle after every message. All memory is
+// taken at construction (BookConfig). When the levels run out of room (LevelBook), the stock is
+// marked untrusted, as for an error in the feed.
 //
 // Design history, measurements and rejected alternatives: docs/book.md.
 #pragma once
@@ -26,9 +26,7 @@ namespace itch::book {
 class FastBook {
 public:
     explicit FastBook(BookConfig const& config = {})
-        : orders_{config.order_capacity}, levels_{config.levels_per_side} {}
-
-    void reserve(Locate locate) { levels_.reserve(locate); }
+        : orders_{config.order_capacity}, levels_{config.levels_per_side, config.level_growth} {}
 
     // The rules of baseline::Books::apply.
     void apply(Change const& change) {
@@ -55,7 +53,10 @@ public:
             }
             auto const [removed, gone] = orders_.reduce(pos, change.remove_shares);
             side = order.side;
-            levels_.remove(order.locate, order.side, order.price, removed, gone);
+            if (!levels_.remove(order.locate, order.side, order.price, removed, gone))
+                [[unlikely]] {
+                untrust(change.locate); // its level was refused earlier: untrusted already
+            }
         }
 
         if (change.add_shares != Shares{0}) {
@@ -65,7 +66,9 @@ public:
                 untrust(change.locate);
                 return;
             }
-            levels_.add(change.locate, side, change.price, change.add_shares);
+            if (!levels_.add(change.locate, side, change.price, change.add_shares)) [[unlikely]] {
+                untrust(change.locate); // no room for a new level
+            }
         }
     }
 

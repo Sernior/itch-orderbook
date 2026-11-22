@@ -21,7 +21,8 @@ using namespace itch;
 using namespace itch::book;
 
 constexpr Locate stock{13};
-constexpr BookConfig small{.order_capacity = 1024, .levels_per_side = 4};
+constexpr BookConfig small{
+    .order_capacity = 1024, .levels_per_side = 4, .level_growth = std::size_t{1} << 20};
 
 Change add_order(std::uint64_t ref, Side side, std::uint32_t shares, std::uint32_t price,
                  Locate locate = stock) {
@@ -75,6 +76,23 @@ TEST(FastBook, DrawnExample) {
     EXPECT_EQ(book.live_orders(), 1U);
     EXPECT_TRUE(book.trusted(stock));
     EXPECT_TRUE(book.feed_trusted());
+}
+
+// No room for a new level: the stock becomes untrusted, the order is still indexed, and later
+// Changes on it (whose level is missing) are safe. Other stocks are not affected.
+TEST(FastBook, NoRoomForALevelMakesTheStockUntrusted) {
+    FastBook book(BookConfig{.order_capacity = 1024, .levels_per_side = 1, .level_growth = 0});
+    book.apply(add_order(1, Side::buy, 100, 1'895'000));
+    EXPECT_TRUE(book.trusted(stock));
+    book.apply(add_order(2, Side::buy, 50, 1'894'000)); // a second level: no room
+    EXPECT_FALSE(book.trusted(stock));
+    EXPECT_EQ(book.live_orders(), 2U);
+    EXPECT_EQ(book.best_bid(stock), quote(1'895'000, 100, 1));
+    book.apply(reduce(2, 0xFFFF'FFFF)); // D of the order whose level was refused
+    EXPECT_EQ(book.live_orders(), 1U);
+    EXPECT_EQ(book.best_bid(stock), quote(1'895'000, 100, 1));
+    book.apply(add_order(3, Side::buy, 10, 1'894'000, Locate{14}));
+    EXPECT_TRUE(book.trusted(Locate{14}));
 }
 
 // The Translator reserves a stock's levels at its R message, when the book can.
