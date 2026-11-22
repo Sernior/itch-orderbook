@@ -251,6 +251,8 @@ process was pinned to a core but the core was not isolated from the kernel.
 | prefetch of the second reference only for U (a branch) | GCC 0.3-0.6 ns faster, Clang 0.4-1 ns slower; dropped |
 | prefetch of the line holding the reference, for slots across two lines | no change in DRAM loads or time; dropped (the line after the slot is what helped) |
 | no branch on an empty side in the second stage | no change; kept, simpler |
+| both sides' vector headers of a stock aligned to one cache line (`alignas(64)`, 48 to 64 bytes) | 2019-12-30: 34.1 / 32.4-32.5 ns against 34.1-34.4 / 32.4-32.6; 2019-01-30: 31.8-31.9 / 30.1-30.3 against 32.0-32.9 / 30.4-30.5; at most 0.3 ns, within noise; not kept |
+| no load check in `OrderIndex::insert` (no rehash; the table could fill up and a lookup would never end) | GCC 34.4-34.8 / 33.0-33.1 ns against 34.4-34.5 / 32.8 (2019-12-30 / 2019-01-30), Clang 32.4-32.5 / 30.6-31.2 against 32.8 / 31.0-31.6: at most 0.4 ns with Clang, none with GCC; the rehash moved out of line as a cold function changes nothing either; the check stays |
 
 Four of these (the counting search, the two branch-free binary searches, the separate key array)
 removed mispredicted branches without saving time, while each extra cache line cost time: on this
