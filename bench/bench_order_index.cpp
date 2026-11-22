@@ -31,8 +31,9 @@ using itch::book::Order;
 using itch::book::OrderIndex;
 using itch::book::Side;
 
-// Initial capacity of OrderIndex: the book configuration (see book_config.hpp).
+// Capacity and limit of OrderIndex: the book configuration (see book_config.hpp).
 constexpr std::size_t kCapacity = itch::book::BookConfig{}.order_capacity;
+constexpr std::size_t kLimit = itch::book::BookConfig{}.order_limit;
 
 // The two indexes behind one small interface: find() gives a handle, valid() tests it.
 struct StdOrders {
@@ -57,7 +58,7 @@ struct StdOrders {
 };
 
 struct FastOrders {
-    OrderIndex index{kCapacity};
+    OrderIndex index{{.capacity = kCapacity, .max_orders = kLimit}};
     using Handle = std::size_t;
     [[nodiscard]] Handle find(OrderReference ref) const { return index.find(ref); }
     static bool valid(Handle h) { return h != OrderIndex::not_found; }

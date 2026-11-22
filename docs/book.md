@@ -333,6 +333,44 @@ An R now costs the empty timed interval. p50 to p99.9 do not change. 2019-12-30 
 to run: the 162 µs maximum comes from a run with 14 voluntary context switches and 14 page faults,
 not examined.
 
+## 2026-11-22: order index without rehash
+
+The order index no longer grows. Its capacity and a limit of live orders come from `BookConfig`;
+past the limit `insert` refuses and `FastBook` marks the stock untrusted, as the levels do (the
+spec sets no limit on live orders). The limit is below the capacity, so every probe run ends at
+an empty slot. Positions from `find` now stay valid across inserts.
+
+Without the rehash the size is free, so it was measured (`bench_book`, ns per message,
+interleaved on the isolated core; "rehash" is the previous version, 2^23 slots):
+
+| Slots (memory) | 2019-12-30 GCC | 2019-12-30 Clang | 2019-01-30 GCC | 2019-01-30 Clang |
+|---|---|---|---|---|
+| rehash, 2^23 (192 MiB) | 33.4-33.5 | 32.3 | 31.7 | 30.6 |
+| 2^23 | 33.3-33.5 | 32.5-32.8 | 31.6 | 30.7 |
+| 2^24 (384 MiB) | 31.0-31.3 | 30.0-30.3 | 29.5-29.8 | 28.6-28.7 |
+| **2^25 (768 MiB)** | **30.4-30.5** | **29.2-29.3** | **29.0-29.3** | **28.0-28.1** |
+| 2^26 (1.5 GiB) | 30.3 | 29.6 | 28.8 | 27.7 |
+
+Without the load check nothing changes, as measured before; the gain is the size. With 2^25
+slots the peak days are at 6% load instead of 23%: shorter probe runs on `find` and shorter
+backward shifts on `erase`. Whole process, 2019-12-30, Clang, 2^25 against 2^23: 15 fewer cycles,
+5 fewer instructions and 0.45 fewer mispredicted branches per message, 2.7 million fewer demand
+loads from DRAM (construction included). Kept: 2^25 slots, limit 2^23 orders (a quarter of the
+slots, about 4.4 times the peak live orders); 2^26 adds at most 0.3 ns for twice the memory.
+`itch_compare`: 0 differences on both days, GCC and Clang.
+
+`latency_book` on the isolated core, before -> after (ns):
+
+| Run | p99 | p99.9 | p99.99 |
+|---|---|---|---|
+| 2019-12-30 GCC | 170.3 -> 163.5 | 381.8 -> 368.1 | 518.2 -> 518.2 |
+| 2019-12-30 Clang | 163.5-170.3 -> 143.0 | 381.8 -> 340.9 | 518-627 -> 490.9 |
+| 2019-01-30 GCC | 156.7 -> 136.2 | 327.2 -> 286.3 | 463.6 -> 463.6 |
+| 2019-01-30 Clang | 143.0 -> 122.6 | 340.9 -> 272.6 | 490.9 -> 463.6 |
+
+D gains the most, as expected from shorter backward shifts on `erase` (2019-01-30 Clang, against
+the isolated run of the latency-tail section: D p99 143.0 -> 91.9, p99.9 327.2 -> 211.3).
+
 ## Tried, kept or dropped (measured)
 
 | Idea | Result |
@@ -368,4 +406,6 @@ workload the memory, not the branch predictor, sets the pace.
   the message does not carry the price, not measured.
 - Messages over 2 µs on an isolated core: a mix of deep inserts, vector growth and others, not
   fully attributed.
+- Some runs on the isolated core have as many voluntary context switches as page faults (9 and
+  9, 14 and 14) and a maximum of 160-195 µs; the others have none. Not examined.
 - Latency with only a few stocks' books (the warm-cache case) is not measured.

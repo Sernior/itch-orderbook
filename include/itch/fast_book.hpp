@@ -26,7 +26,8 @@ namespace itch::book {
 class FastBook {
 public:
     explicit FastBook(BookConfig const& config = {})
-        : orders_{config.order_capacity}, levels_{config.levels_per_side, config.level_growth} {}
+        : orders_{{.capacity = config.order_capacity, .max_orders = config.order_limit}},
+          levels_{config.levels_per_side, config.level_growth} {}
 
     // The rules of baseline::Books::apply.
     void apply(Change const& change) {
@@ -63,7 +64,7 @@ public:
             if (!orders_.insert(change.add_ref,
                                 Order{change.add_shares, change.price, change.locate, side}))
                 [[unlikely]] {
-                untrust(change.locate);
+                untrust(change.locate); // the ref is already live, or the index is at its limit
                 return;
             }
             if (!levels_.add(change.locate, side, change.price, change.add_shares)) [[unlikely]] {

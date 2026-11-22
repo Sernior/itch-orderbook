@@ -7,14 +7,16 @@
 // - Linear probing; erase shifts later entries back (no tombstones), so probe runs never decay.
 // - No ref value is reserved (the spec only says "day-unique"): a slot is empty when its shares
 //   are 0, which a live order never has.
-// - At most a quarter full: short probe runs, for twice the memory of half full.
-// - The initial capacity is a constructor argument (configuration, chosen before the open, so
-//   no message pays the allocation); past it the table still doubles, so a wrong guess costs
-//   one rehash, never a wrong answer.
+// - Sized to be at most a quarter full on a normal day: short probe runs, for twice the memory of
+//   half full.
+// - The capacity and a limit of orders are constructor arguments (configuration, chosen before
+//   the open, so no message pays an allocation). The table never grows: the spec sets no limit
+//   on live orders, so past the limit insert() refuses and the fast book marks the stock
+//   untrusted. The limit is below the capacity, so every probe run ends at an empty slot.
 // - prefetch(ref) asks for the ref's home slot ahead of time.
 //
-// Positions returned by find() stay valid until the next insert (which may grow the table) or
-// erase (which may move entries).
+// Positions returned by find() stay valid until the next erase (which may move entries); insert
+// never moves one.
 //
 // Design history, measurements and rejected alternatives: docs/book.md.
 #pragma once
@@ -46,10 +48,17 @@ class OrderIndex {
 public:
     static constexpr std::size_t not_found = static_cast<std::size_t>(-1);
 
-    // `capacity` slots, rounded up to a power of two (at least 4).
-    explicit OrderIndex(std::size_t capacity = 1024) {
-        assert(capacity <= (std::size_t{1} << 62) && "capacity too large");
-        rehash(std::bit_ceil(std::max(capacity, std::size_t{4})));
+    // Named fields, so a call cannot swap them: OrderIndex({.capacity = c, .max_orders = m}).
+    struct Size {
+        std::size_t capacity;   // slots, rounded up to a power of two (at least 4)
+        std::size_t max_orders; // fewer than the slots
+    };
+
+    explicit OrderIndex(Size size)
+        : entries_(slots(size.capacity)), mask_{entries_.size() - 1},
+          shift_{64 - static_cast<unsigned>(std::countr_zero(entries_.size()))},
+          max_orders_{size.max_orders} {
+        assert(max_orders_ < entries_.size() && "a probe run needs an empty slot to end");
     }
 
     // The position of `ref`, or not_found.
@@ -71,11 +80,12 @@ public:
         return entries_[pos].order;
     }
 
-    // Adds `order` under `ref`; false (and no change) if `ref` is already present.
+    // Adds `order` under `ref`; false (and no change) if `ref` is already present or the index
+    // already holds max_orders orders.
     bool insert(OrderReference ref, Order const& order) {
         assert(order.shares != Shares{0} && "a live order has shares");
-        if ((size_ + 1) * 4 > entries_.size()) {
-            rehash(entries_.size() * 2);
+        if (size_ == max_orders_) [[unlikely]] {
+            return false;
         }
         for (std::size_t i = home(ref);; i = (i + 1) & mask_) {
             Entry& e = entries_[i];
@@ -151,6 +161,7 @@ public:
 
     [[nodiscard]] std::size_t size() const noexcept { return size_; }
     [[nodiscard]] std::size_t capacity() const noexcept { return entries_.size(); }
+    [[nodiscard]] std::size_t max_orders() const noexcept { return max_orders_; }
 
 private:
     struct Entry {
@@ -164,24 +175,15 @@ private:
                                         shift_);
     }
 
-    void rehash(std::size_t capacity) {
-        HugeArray<Entry> const old = std::exchange(entries_, HugeArray<Entry>(capacity));
-        mask_ = capacity - 1;
-        shift_ = 64 - static_cast<unsigned>(std::countr_zero(capacity));
-        for (Entry const& e : old) {
-            if (e.order.shares != Shares{0}) {
-                std::size_t i = home(e.ref);
-                while (entries_[i].order.shares != Shares{0}) {
-                    i = (i + 1) & mask_;
-                }
-                entries_[i] = e;
-            }
-        }
+    static std::size_t slots(std::size_t capacity) {
+        assert(capacity <= (std::size_t{1} << 62) && "capacity too large");
+        return std::bit_ceil(std::max(capacity, std::size_t{4}));
     }
 
     HugeArray<Entry> entries_; // huge pages when large, every page touched at construction
-    std::size_t mask_ = 0;
-    unsigned shift_ = 64;
+    std::size_t mask_;
+    unsigned shift_;
+    std::size_t max_orders_;
     std::size_t size_ = 0;
 };
 
