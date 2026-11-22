@@ -3,7 +3,9 @@
 // The fences stop the CPU from overlapping one message with the next, so these are the costs of
 // one message at a time; their sum is higher than the throughput measured by bench_book.
 // Prefetches of later messages (mode ahead2) are issued outside the timed interval.
-// Raw numbers: the cost of an empty timed interval is printed, not subtracted.
+// Raw numbers: the cost of an empty timed interval is printed, not subtracted. On the Ryzen 5
+// 7600X the TSC advances in steps of about 10 ns: single readings (and so the percentiles) are
+// rounded to that step, the means are not (docs/book.md, "Clock resolution").
 // To explain the tail it also prints what happened to the thread during the run (page faults,
 // context switches, the interrupts of its CPU) and can write every message slower than
 // slow_ns to a CSV file: its position, TSC, cycles, type, ITCH timestamp, stock and the number
@@ -68,9 +70,13 @@ public:
         ++counts_[index(v)];
         ++total_;
         max_ = std::max(max_, v);
+        sum_ += v;
     }
     [[nodiscard]] std::uint64_t total() const noexcept { return total_; }
     [[nodiscard]] std::uint64_t max() const noexcept { return max_; }
+    [[nodiscard]] double mean() const noexcept {
+        return static_cast<double>(sum_) / static_cast<double>(total_);
+    }
 
     // The upper bound of the first bucket with more than a fraction `q` of the samples at or
     // below it: the bucket of the sample of rank floor(q * total) + 1, counting from 1. When
@@ -110,6 +116,7 @@ private:
     std::array<std::uint64_t, buckets> counts_{};
     std::uint64_t total_ = 0;
     std::uint64_t max_ = 0;
+    std::uint64_t sum_ = 0; // exact, not from the buckets
 };
 
 // Messages slower than this go to the slow list. Arbitrary: about p99.99 on 12302019.
@@ -273,9 +280,10 @@ void print(char const* name, Histogram const& h, double ns_per_tick) {
         return;
     }
     auto const ns = [&](std::uint64_t t) { return static_cast<double>(t) * ns_per_tick; };
-    std::printf("%-4s %12llu  p50 %7.1f  p90 %7.1f  p99 %7.1f  p99.9 %8.1f  p99.99 %9.1f  "
-                "max %11.1f\n",
-                name, static_cast<unsigned long long>(h.total()), ns(h.quantile(0.50)),
+    std::printf("%-4s %12llu  mean %6.1f  p50 %7.1f  p90 %7.1f  p99 %7.1f  p99.9 %8.1f  "
+                "p99.99 %9.1f  max %11.1f\n",
+                name, static_cast<unsigned long long>(h.total()), h.mean() * ns_per_tick,
+                ns(h.quantile(0.50)),
                 ns(h.quantile(0.90)), ns(h.quantile(0.99)), ns(h.quantile(0.999)),
                 ns(h.quantile(0.9999)), ns(h.max()));
 }
@@ -454,8 +462,9 @@ int main(int argc, char** argv) {
     std::string const mode = ahead ? "ahead2, distance " + std::to_string(distance) : "plain";
     std::printf("mode %s, TSC %.3f GHz, live orders at the end %zu, feed %s\n", mode.c_str(),
                 1.0 / ns_per_tick, book->live_orders(), book->feed_trusted() ? "trusted" : "NOT");
-    std::printf("empty timed interval: p50 %.1f ns, p99 %.1f ns (included in every number below)\n",
-                static_cast<double>(empty.quantile(0.5)) * ns_per_tick,
+    std::printf("empty timed interval: mean %.2f ns, p50 %.1f ns, p99 %.1f ns (included in every "
+                "number below)\n",
+                empty.mean() * ns_per_tick, static_cast<double>(empty.quantile(0.5)) * ns_per_tick,
                 static_cast<double>(empty.quantile(0.99)) * ns_per_tick);
     std::printf("wall time per message with the timing on: %.1f ns\n",
                 elapsed.count() / static_cast<double>(h->all.total()));

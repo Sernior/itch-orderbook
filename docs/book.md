@@ -222,8 +222,14 @@ every message of a day, read with `rdtsc` between two `lfence`, in a log-linear 
 about 6% wide; pN is the upper bound of the first bucket with more than N% of the messages at or
 below it). The fences stop the CPU from overlapping one
 message with the next, so these are costs of one message at a time, higher than the throughput
-figures. An empty timed interval costs 20.3 ns and is included in every number: not subtracted.
-Prefetches of later messages are issued outside the timed interval.
+figures. Prefetches of later messages are issued outside the timed interval.
+
+**Clock resolution.** On this CPU the TSC runs at 4.691 GHz but advances in steps of 46-47 ticks,
+about 10 ns (two back-to-back `rdtsc`: 1, 46 or 47 ticks apart; measured 2026-11-22). Every
+reading is rounded to that step, so the percentiles below about 200 ns fall on a 10 ns grid (20.3,
+30.5, 40.7, ...): p50 40.7 means about 40 ns, within 10. Means are not affected, since where the
+step falls is random with respect to the message. An empty timed interval reads 10 or 20 ns (41%
+and 59%), 15.7 ns on average; it is included in every number, not subtracted.
 
 Second stage of prefetch, d = 8, ns (GCC; Clang within one bucket except where noted):
 
@@ -367,6 +373,11 @@ slots, about 4.4 times the peak live orders); 2^26 adds at most 0.3 ns for twice
 | 2019-12-30 Clang | 163.5-170.3 -> 143.0 | 381.8 -> 340.9 | 518-627 -> 490.9 |
 | 2019-01-30 GCC | 156.7 -> 136.2 | 327.2 -> 286.3 | 463.6 -> 463.6 |
 | 2019-01-30 Clang | 143.0 -> 122.6 | 340.9 -> 272.6 | 490.9 -> 463.6 |
+
+Mean per message, after this change (exact, not from the buckets): 41.8-42.0 ns on 2019-12-30
+and 40.1-40.6 on 2019-01-30, GCC and Clang; minus the empty interval's mean (15.7), about 26 and
+25 ns, if the cost of the fences simply adds up. By type (2019-01-30, Clang): A 36.8, D 38.4,
+E 34.1, X 37.6, F 47.2, U 72.7 ns, raw.
 
 D gains the most, as expected from shorter backward shifts on `erase` (2019-01-30 Clang, against
 the isolated run of the latency-tail section: D p99 143.0 -> 91.9, p99.9 327.2 -> 211.3).
