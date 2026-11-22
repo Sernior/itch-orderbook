@@ -91,8 +91,8 @@ public:
     // `removed` shares leave the level at `price`; if `order_gone`, so does one order, and the
     // level is erased when its last order goes. False if there is no level at `price`: a live
     // order always has its level, unless add() refused it (the stock is untrusted then).
-    // always_inline: when remove() began returning a bool, Clang 18 stopped inlining it into
-    // FastBook::apply, 0.3-1.2 ns per message slower (2026-11-22).
+    // always_inline: otherwise Clang 18 does not inline it into FastBook::apply (estimated cost
+    // 290, threshold 250: -Rpass-missed=inline), 0.3-1.2 ns per message slower (2026-11-22).
     [[nodiscard, gnu::always_inline]] bool remove(Locate locate, Side side, Price price,
                                                   std::uint32_t removed, bool order_gone) {
         SideLevels& s = side_of(locate, side);

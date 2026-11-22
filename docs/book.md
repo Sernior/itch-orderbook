@@ -315,10 +315,11 @@ Clang.
 | before | 34.3-34.5 | 32.7-32.9 | 32.4-32.8 | 30.9-31.1 |
 | after | 33.5-33.7 | 32.5 | 31.7-31.8 | 30.6 |
 
-With Clang 18 the first version was 0.3-1.2 ns slower than before: once `LevelBook::remove`
-returned a bool, Clang stopped inlining it into `FastBook::apply` (a profile showed it as a
-separate function). `[[gnu::always_inline]]` on it gives the row above; GCC is the same with or
-without it.
+With Clang 18 the first version was 0.3-1.2 ns slower than before: Clang did not inline the new
+`LevelBook::remove` into `FastBook::apply` (a profile showed it as a separate function;
+`-Rpass-missed=inline`: estimated cost 290, threshold 250). The inliner's heuristic, not a
+compiler bug: without a profile it cannot know the call is hot. `[[gnu::always_inline]]` on it
+gives the row above; GCC is the same with or without it.
 
 `latency_book` on the isolated core, before -> after (ranges over GCC and Clang runs; ns unless
 noted):
