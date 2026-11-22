@@ -132,7 +132,8 @@ d = 1 30.2 / 32.7; d = 4 23.0 / 24.0; d = 16 18.9 / 19.8; d = 32 23.3 / 24.8.
 **GCC deletes `__builtin_prefetch` there.** With GCC 13.3 the first version had no prefetch
 instruction in the binary: when a non-inlined function's only effect is `__builtin_prefetch`, the
 mod/ref analysis treats it as having no effect and the call is removed (`-fno-ipa-modref` keeps
-it; a 10-line C reproducer gives the same with GCC 14.2; this is GCC PR 109985). `always_inline`
+it; a 10-line C reproducer gives the same with GCC 14.2; this is GCC PR 109985, "[14 Regression]
+__builtin_prefetch ignored by GCC 12/13"). `always_inline`
 on the chain fixed GCC 13 but not GCC 14. The prefetch is an `asm volatile("prefetcht0 ...")` on
 x86-64, and `tests/asm/` fails if the instruction or the call disappears.
 
@@ -218,7 +219,8 @@ branches are predicted.
 
 `bench/latency_book.cpp`: the time of `parse()` (`Translator` and `FastBook::apply` included) for
 every message of a day, read with `rdtsc` between two `lfence`, in a log-linear histogram (buckets
-about 6% wide; the numbers are bucket upper bounds). The fences stop the CPU from overlapping one
+about 6% wide; pN is the upper bound of the first bucket with more than N% of the messages at or
+below it). The fences stop the CPU from overlapping one
 message with the next, so these are costs of one message at a time, higher than the throughput
 figures. An empty timed interval costs 20.3 ns and is included in every number: not subtracted.
 Prefetches of later messages are issued outside the timed interval.
@@ -234,8 +236,58 @@ Second stage of prefetch, d = 8, ns (GCC; Clang within one bucket except where n
 | 2019-01-30 | all | 40.7 | 61.2 | 156.7 (Clang 143.0) | 340.9 | 736.5 (Clang 818.4) | 197,545 |
 
 Without prefetch (2019-12-30, both compilers): all p50 115.8, p90 184.0, p99 409.1, p99.9 545.5,
-p99.99 3,055.8 ns. The maxima (0.2 ms with prefetch, up to 3.4 ms without) were not examined; the
-process was pinned to a core but the core was not isolated from the kernel.
+p99.99 3,055.8 ns. The process was pinned to a core but the core was not isolated from the kernel;
+the tail is examined in the next section.
+
+## 2026-11-22: the latency tail
+
+Same benchmark (prefetch second stage, d = 8, pinned to CPU 2), now also counting what happens to
+the thread during the run (`getrusage`, `/proc/interrupts`) and listing every message over 1 µs
+with its type, stock, time and, for A and F, where its level is. Ryzen 5 7600X, kernel 7.0,
+`HZ=1000`, governor `performance`, boost on.
+
+**Machine setup -> percentiles** (ns; isolated = kernel parameters `isolcpus=managed_irq,domain,2,8
+nohz_full=2,8 rcu_nocbs=2,8 irqaffinity=0,1,3-7,9-11`, CPU 8 being CPU 2's SMT sibling):
+
+| Run | Setup | p50 | p99 | p99.9 | p99.99 | max | timer interrupts | involuntary switches | over 1 µs |
+|---|---|---|---|---|---|---|---|---|---|
+| 2019-12-30 Clang | pinned | 40.7 | 163.5 | 381.8 | 927.5 | 135,296 | 29,364 | 189 | 24,224 |
+| | isolated | 40.7 | 170.3 | 381.8 | **600.1** | **59,914** | 8 | 1 | 11,112 |
+| 2019-12-30 GCC | pinned | 40.7 | 170.3 | 381.8 | 927.5 | 96,292 | 29,673 | 179 | 24,647 |
+| | isolated | 40.7 | 170.3 | 381.8 | **572.8** | **34,926** | 9 | 1 | 10,550 |
+| 2019-01-30 Clang | pinned | 40.7 | 143.0 | 340.9 | 818.4 | 104,277 | 42,968 | 260 | 28,756 |
+| | isolated | 40.7 | 143.0 | 340.9 | **518.2** | **26,049** | 12 | 2 | 10,816 |
+
+Up to p99.9 nothing changes: that part is the book. Above it:
+
+- **Timer tick.** Pinned, about 15,000-20,000 messages a day over 1 µs (R excluded), and 83-84%
+  of the gaps between two of them within 50 µs of a whole number of milliseconds: the 1 kHz tick
+  landing inside a timed interval (2-5 µs each). Gone when isolated.
+- **Preemption.** Messages over 10 µs (R excluded): 196-278 pinned, against 179-260 involuntary
+  context switches; 10-17 isolated.
+- **R messages** (stock directory, before the open): about 2-3 µs each, `reserve()` of the two
+  level vectors. Of 18,558 page faults during the run (2019-12-30), `perf record -e page-faults`
+  puts 17,811 in that `malloc`, 2 per R.
+- **Levels inserted far from the best.** Isolated, 1,600-2,200 messages over 1 µs remain besides
+  R. 96-98% of those between 1 and 2 µs are on stocks with at least 256 levels on a side, against
+  4% of all messages on stocks with 1,024 or more. A and F among them (sampled A and F, one in 256,
+  as reference):
+
+  | | creates a level | level 256 or more from the best |
+  |---|---|---|
+  | all A and F (sample) | 25-27% | 0.04-0.05% (inserts) |
+  | A and F of 1-2 µs | 98-99.8% | 80-87% |
+
+  A new level moves every level between it and the best (`vector::insert`); an existing level
+  1,024 or more from the best costs about 30 ns (median), a new one about 200 ns, over 1 µs when
+  those levels are not in the cache. On average these inserts are 0.2-0.3% of the A and F time:
+  they matter for the tail, not for throughput.
+- **Level vectors past 256.** 200-285 sides a day grow past the reserved 256 levels (one up to
+  4,227); `perf` puts about 750 page faults a day in that growth.
+
+Rehashes of the order index: none (peak live orders 1,924,078 and 1,742,866, a quarter of the
+capacity is 2,097,152). One isolated run of 2019-12-30 was noisier (p99.9 463.6, 21,977 over 1 µs)
+with no cause recorded; the repeat was in line with the table.
 
 ## Tried, kept or dropped (measured)
 
@@ -267,6 +319,8 @@ workload the memory, not the branch predictor, sets the pace.
   `reduce()`, while the whole book did not change: not examined.
 - Specializing `apply` per message type (with one call site GCC inlines it and drops the remove
   part): small expected gain, not tried.
-- The maxima of the latency histogram (0.2 to 3.4 ms): interrupts, page faults or something else,
-  not examined; the core was not isolated.
+- Whether D and U that empty a level far from the best are slow the same way (`vector::erase`):
+  the message does not carry the price, not measured.
+- Messages over 2 µs on an isolated core: a mix of deep inserts, vector growth and others, not
+  fully attributed.
 - Latency with only a few stocks' books (the warm-cache case) is not measured.

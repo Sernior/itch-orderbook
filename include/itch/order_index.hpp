@@ -135,8 +135,9 @@ public:
     // The address is an integer (bit_cast, + 64): a pointer past the end of the table would be
     // undefined even unused, and a prefetch of any address never faults.
     // asm volatile on x86-64: GCC 13 and 14 delete __builtin_prefetch when it is the only
-    // effect of a non-inlined function (GCC PR 109985); with GCC 14 even always_inline did not
-    // keep it. tests/asm/ checks that the instruction is there.
+    // effect of a non-inlined function (GCC PR 109985, "__builtin_prefetch ignored by GCC
+    // 12/13"); with GCC 14 even always_inline did not keep it. tests/asm/ checks that the
+    // instruction is there.
     void prefetch(OrderReference ref) const noexcept {
         auto const slot = std::bit_cast<std::uintptr_t>(entries_.data() + home(ref));
 #if defined(__x86_64__)

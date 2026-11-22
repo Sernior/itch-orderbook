@@ -72,7 +72,9 @@ public:
     [[nodiscard]] std::uint64_t total() const noexcept { return total_; }
     [[nodiscard]] std::uint64_t max() const noexcept { return max_; }
 
-    // The smallest bucket bound below which at least `q` of the samples lie.
+    // The upper bound of the first bucket with more than a fraction `q` of the samples at or
+    // below it: the bucket of the sample of rank floor(q * total) + 1, counting from 1. When
+    // q * total is not an integer, that is the nearest-rank percentile.
     [[nodiscard]] std::uint64_t quantile(double q) const noexcept {
         auto const target = static_cast<std::uint64_t>(q * static_cast<double>(total_));
         std::uint64_t seen = 0;
