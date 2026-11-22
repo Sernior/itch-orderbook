@@ -6,15 +6,21 @@
 // Raw numbers: the cost of an empty timed interval is printed, not subtracted.
 // To explain the tail it also prints what happened to the thread during the run (page faults,
 // context switches, the interrupts of its CPU) and can write every message slower than
-// slow_ns to a CSV file: its position, TSC, cycles, type and ITCH timestamp.
+// slow_ns to a CSV file: its position, TSC, cycles, type, ITCH timestamp, stock and the number
+// of levels on each side of that stock after it; for A and F, where the order's level is. One
+// A or F in sample_every goes to the same file, slow or not, as the reference. It also prints
+// how deep the books get.
 // Usage: latency_book <itch-file> <plain|ahead2> [distance] [slow.csv]
 #include "replay.hpp"
 
 #include "itch/book.hpp"
 #include "itch/book_config.hpp"
+#include "itch/constants.hpp"
 #include "itch/fast_book.hpp"
 #include "itch/framer.hpp"
+#include "itch/level_book.hpp"
 #include "itch/parser.hpp"
+#include "itch/types.hpp"
 #include "itch/wire.hpp"
 
 #include <algorithm>
@@ -33,6 +39,7 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <fcntl.h>
@@ -106,14 +113,27 @@ private:
 // Messages slower than this go to the slow list. Arbitrary: about p99.99 on 12302019.
 constexpr double slow_ns = 1000.0;
 
-// A message slower than slow_ns.
+// A message slower than slow_ns, or one of the sampled A and F messages.
 struct Slow {
     std::uint64_t index;     // position in the file, from 0
     std::uint64_t start;     // TSC at the start of its timed interval
     std::uint64_t ticks;     // its timed interval
     std::uint64_t timestamp; // ITCH header: nanoseconds since midnight
     char type;
+    std::uint16_t locate = 0;    // set after the message, outside the timed interval
+    std::uint32_t buy_levels = 0;
+    std::uint32_t sell_levels = 0;
+    std::int32_t from_best = -1; // A, F: levels between the order's level and the best
+    bool new_level = false;      // A, F: this message created the level (an insert)
 };
+
+// One A or F message in sample_every goes to the sample list. Arbitrary: about half a million
+// samples a day.
+constexpr std::uint64_t sample_every = 256;
+
+// Book depth, read after every message outside the timed interval: the levels of the message's
+// stock, deeper side. Depths of 4096 and more share the last counter.
+constexpr std::size_t depth_buckets = 4097;
 
 struct Histograms {
     Histogram all;
@@ -121,7 +141,11 @@ struct Histograms {
     std::uint64_t messages = 0;
     std::uint64_t slow_ticks = 0;  // slow_ns in TSC ticks
     std::vector<Slow> slow;        // reserved before the run: no allocation while it grows
+    std::vector<Slow> sample;      // same
     std::size_t peak_orders = 0;   // the most live orders at once
+    std::vector<std::uint64_t> messages_by_depth = std::vector<std::uint64_t>(depth_buckets);
+    std::vector<std::array<std::uint32_t, 2>> peak_levels =
+        std::vector<std::array<std::uint32_t, 2>>(itch::LOCATE_COUNT); // by locate, then side
 };
 
 // The 48-bit timestamp at offset 5 of the header; 0 if the message is too short to have one.
@@ -141,10 +165,59 @@ void timed_parse(std::span<std::byte const> msg, itch::book::Translator<Book>& t
     std::uint64_t const d = tick() - t0;
     h.all.add(d);
     h.by_type[std::to_integer<std::uint8_t>(msg[0])].add(d);
+    Slow const record{h.messages, t0, d, timestamp_of(msg), std::to_integer<char>(msg[0])};
     if (d > h.slow_ticks && h.slow.size() < h.slow.capacity()) [[unlikely]] {
-        h.slow.push_back({h.messages, t0, d, timestamp_of(msg), std::to_integer<char>(msg[0])});
+        h.slow.push_back(record);
+    }
+    if ((record.type == 'A' || record.type == 'F') && h.messages % sample_every == 0 &&
+        h.sample.size() < h.sample.capacity()) {
+        h.sample.push_back(record);
     }
     ++h.messages;
+}
+
+// For an A or F, after it was applied: where its order's level is. The A and F layout: side at
+// offset 19, price at offset 32.
+void place(std::span<std::byte const> msg, itch::book::FastBook const& book, Slow& r) {
+    using itch::book::Level;
+    using itch::book::LevelBook;
+    using itch::book::Side;
+    if ((r.type != 'A' && r.type != 'F') || msg.size() < 36) {
+        return;
+    }
+    Side const side = msg[19] == std::byte{'B'} ? Side::buy : Side::sell;
+    std::uint32_t const key =
+        LevelBook::key(side, itch::Price{itch::read_be<std::uint32_t>(msg.data() + 32)});
+    auto const levels = book.levels().levels(itch::Locate{r.locate}, side);
+    auto const it = std::lower_bound(levels.begin(), levels.end(), key,
+                                     [](Level const& l, std::uint32_t k) { return l.key < k; });
+    if (it == levels.end() || it->key != key) {
+        return; // the message was rejected
+    }
+    r.from_best = static_cast<std::int32_t>(levels.end() - it - 1);
+    r.new_level = it->orders == 1;
+}
+
+// After a message: depth counters, and the stock of the message if it went to a list.
+void observe(std::span<std::byte const> msg, itch::book::FastBook const& book, Histograms& h) {
+    using itch::book::Side;
+    h.peak_orders = std::max(h.peak_orders, book.live_orders());
+    itch::Locate const locate = itch::bench::locate_of(msg);
+    auto const buy = static_cast<std::uint32_t>(book.levels().levels(locate, Side::buy).size());
+    auto const sell = static_cast<std::uint32_t>(book.levels().levels(locate, Side::sell).size());
+    ++h.messages_by_depth[std::min<std::size_t>(std::max(buy, sell), depth_buckets - 1)];
+    auto& peak = h.peak_levels[std::to_underlying(locate)];
+    peak[0] = std::max(peak[0], buy);
+    peak[1] = std::max(peak[1], sell);
+    for (std::vector<Slow>* list : {&h.slow, &h.sample}) {
+        if (!list->empty() && list->back().index + 1 == h.messages) {
+            Slow& r = list->back();
+            r.locate = std::to_underlying(locate);
+            r.buy_levels = buy;
+            r.sell_levels = sell;
+            place(msg, book, r);
+        }
+    }
 }
 
 [[gnu::noinline]] void run_plain(std::span<std::byte const> in, itch::book::FastBook& book,
@@ -153,7 +226,7 @@ void timed_parse(std::span<std::byte const> msg, itch::book::Translator<Book>& t
     auto const messages = itch::framer::messages(in);
     for (auto it = messages.begin(); it != itch::framer::MessageSentinel{}; ++it) {
         timed_parse(*it, translator, h);
-        h.peak_orders = std::max(h.peak_orders, book.live_orders());
+        observe(*it, book, h);
     }
 }
 
@@ -189,7 +262,7 @@ void timed_parse(std::span<std::byte const> msg, itch::book::Translator<Book>& t
             --queued;
         }
         timed_parse(msg, translator, h);
-        h.peak_orders = std::max(h.peak_orders, book.live_orders());
+        observe(msg, book, h);
     }
 }
 
@@ -266,7 +339,37 @@ void print_thread_events(Usage const& r0, Usage const& r1,
             total += d;
         }
     }
-    std::printf("  interrupts on CPU %d, total %llu\n", cpu, static_cast<unsigned long long>(total));
+    std::printf("  interrupts on CPU %d, total %llu\n", cpu,
+                static_cast<unsigned long long>(total));
+}
+
+// How deep the books get: the sides whose peak passed the reserved capacity (each doubling is
+// a reallocation), and the share of messages by depth.
+void print_depth(Histograms const& h, std::size_t reserved) {
+    std::array<std::size_t, 5> over{}; // peak > reserved, 2x, 4x, 8x, 16x
+    std::uint32_t deepest = 0;
+    for (auto const& sides : h.peak_levels) {
+        for (std::uint32_t const peak : sides) {
+            deepest = std::max(deepest, peak);
+            for (std::size_t k = 0; k < over.size(); ++k) {
+                over[k] += peak > (reserved << k) ? 1 : 0;
+            }
+        }
+    }
+    std::printf("sides with a peak over %zu levels: %zu, over 2x: %zu, 4x: %zu, 8x: %zu, 16x: "
+                "%zu; deepest %u\n",
+                reserved, over[0], over[1], over[2], over[3], over[4], deepest);
+    std::uint64_t seen = 0;
+    std::size_t from = 0;
+    std::printf("messages by depth of their stock (deeper side), cumulative:");
+    for (std::size_t const bound : {16, 64, 256, 1024, 4096}) {
+        for (; from < bound; ++from) {
+            seen += h.messages_by_depth[from];
+        }
+        std::printf("  <%zu %.4f%%", bound,
+                    100.0 * static_cast<double>(seen) / static_cast<double>(h.messages));
+    }
+    std::printf("\n");
 }
 
 } // namespace
@@ -322,6 +425,11 @@ int main(int argc, char** argv) {
         h->slow.push_back({});
     }
     h->slow.clear();
+    h->sample.reserve(std::size_t{1} << 20);
+    for (std::size_t i = 0; i < h->sample.capacity(); ++i) {
+        h->sample.push_back({});
+    }
+    h->sample.clear();
 
     int const cpu = ::sched_getcpu();
     Usage r0{};
@@ -358,6 +466,7 @@ int main(int argc, char** argv) {
     std::printf("peak live orders %zu (rehashes: none if under a quarter of the capacity, %zu)\n",
                 h->peak_orders, itch::book::BookConfig{}.order_capacity / 4);
     print_thread_events(r0, r1, i0, i1, cpu);
+    print_depth(*h, itch::book::BookConfig{}.levels_per_side);
     std::printf("messages over %.0f ns: %zu%s\n", slow_ns, h->slow.size(),
                 h->slow.size() == h->slow.capacity() ? " (list full, more not recorded)" : "");
     if (argc > 4) {
@@ -366,12 +475,18 @@ int main(int argc, char** argv) {
             std::perror("fopen");
             return 1;
         }
-        std::fprintf(out, "index,tsc,ns,type,timestamp\n");
-        for (Slow const& s : h->slow) {
-            std::fprintf(out, "%llu,%llu,%.1f,%c,%llu\n", static_cast<unsigned long long>(s.index),
-                         static_cast<unsigned long long>(s.start - t0),
-                         static_cast<double>(s.ticks) * ns_per_tick, s.type,
-                         static_cast<unsigned long long>(s.timestamp));
+        std::fprintf(out, "list,index,tsc,ns,type,timestamp,locate,buy_levels,sell_levels,"
+                          "from_best,new_level\n");
+        for (auto const& [name, list] : {std::pair{"slow", &h->slow},
+                                         std::pair{"sample", &h->sample}}) {
+            for (Slow const& s : *list) {
+                std::fprintf(out, "%s,%llu,%llu,%.1f,%c,%llu,%u,%u,%u,%d,%d\n", name,
+                             static_cast<unsigned long long>(s.index),
+                             static_cast<unsigned long long>(s.start - t0),
+                             static_cast<double>(s.ticks) * ns_per_tick, s.type,
+                             static_cast<unsigned long long>(s.timestamp), unsigned{s.locate},
+                             s.buy_levels, s.sell_levels, s.from_best, s.new_level ? 1 : 0);
+            }
         }
         std::fclose(out);
     }
