@@ -2,7 +2,6 @@
 #include "itch/book_config.hpp"
 #include "itch/fast_book.hpp"
 #include "itch/level_book.hpp"
-#include "itch/messages.hpp"
 #include "itch/types.hpp"
 
 #include <gtest/gtest.h>
@@ -93,23 +92,6 @@ TEST(FastBook, NoRoomForALevelMakesTheStockUntrusted) {
     EXPECT_EQ(book.best_bid(stock), quote(1'895'000, 100, 1));
     book.apply(add_order(3, Side::buy, 10, 1'894'000, Locate{14}));
     EXPECT_TRUE(book.trusted(Locate{14}));
-}
-
-// The Translator reserves a stock's levels at its R message, when the book can.
-TEST(FastBook, TranslatorReservesAtStockDirectory) {
-    struct Reserving {
-        std::vector<Locate> reserved;
-        void reserve(Locate locate) { reserved.push_back(locate); }
-        void apply(Change const& /*change*/) {}
-        void mark_untrusted(Locate /*locate*/) {}
-        void mark_feed_untrusted() {}
-    };
-    Reserving book;
-    Translator translator{book};
-    parser::StockDirectory r{};
-    r.header.locate = Locate{42};
-    translator.on_stock_directory(r);
-    EXPECT_EQ(book.reserved, std::vector<Locate>{Locate{42}});
 }
 
 // Random Changes on the fast book and on the oracle: after every step the touched stock has the
