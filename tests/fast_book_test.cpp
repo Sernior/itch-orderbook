@@ -96,6 +96,9 @@ TEST(FastBook, NoRoomForALevelMakesTheStockUntrusted) {
     EXPECT_TRUE(book.trusted(stock));
     book.apply(add_order(2, Side::buy, 50, 1'894'000)); // a second level: no room
     EXPECT_FALSE(book.trusted(stock));
+    EXPECT_TRUE(book.feed_trusted()); // a local lack of room
+    EXPECT_TRUE(book.exhausted(Exhausted::levels));
+    EXPECT_FALSE(book.exhausted(Exhausted::orders));
     EXPECT_EQ(book.live_orders(), 2U);
     EXPECT_EQ(book.best_bid(stock), quote(1'895'000, 100, 1));
     book.apply(reduce(2, 0xFFFF'FFFF)); // D of the order whose level was refused
@@ -105,20 +108,38 @@ TEST(FastBook, NoRoomForALevelMakesTheStockUntrusted) {
     EXPECT_TRUE(book.trusted(Locate{14}));
 }
 
-// The order index at its limit: the order is refused and its stock becomes untrusted; a later
-// Change on that order finds nothing and changes nothing else.
-TEST(FastBook, FullOrderIndexMakesTheStockUntrusted) {
+// The order index at its limit: a lack of capacity for every stock, so the feed becomes
+// untrusted and the book says why; the stocks keep being updated. A later Change on the refused
+// order finds nothing and changes nothing else.
+TEST(FastBook, FullOrderIndexMakesTheFeedUntrusted) {
     FastBook book(BookConfig{
         .order_capacity = 4, .order_limit = 1, .levels_per_side = 4, .level_growth = 0});
     book.apply(add_order(1, Side::buy, 100, 1'895'000));
+    EXPECT_FALSE(book.exhausted(Exhausted::orders));
     book.apply(add_order(2, Side::sell, 50, 1'896'000, Locate{14})); // no room
-    EXPECT_TRUE(book.trusted(stock));
+    EXPECT_FALSE(book.feed_trusted());
+    EXPECT_TRUE(book.exhausted(Exhausted::orders));
+    EXPECT_FALSE(book.exhausted(Exhausted::levels));
     EXPECT_FALSE(book.trusted(Locate{14}));
+    EXPECT_TRUE(book.trusted(stock));
     EXPECT_EQ(book.live_orders(), 1U);
     EXPECT_EQ(book.best_ask(Locate{14}), std::nullopt);
     book.apply(reduce(2, 10, Locate{14}));
+    book.apply(reduce(1, 40));
     EXPECT_EQ(book.live_orders(), 1U);
-    EXPECT_EQ(book.best_bid(stock), quote(1'895'000, 100, 1));
+    EXPECT_EQ(book.best_bid(stock), quote(1'895'000, 60, 1));
+}
+
+// A duplicate ref is an error of the feed on its stock, also when the index is full: not a lack
+// of capacity.
+TEST(FastBook, DuplicateAtTheLimitIsNotExhaustion) {
+    FastBook book(BookConfig{
+        .order_capacity = 4, .order_limit = 1, .levels_per_side = 4, .level_growth = 0});
+    book.apply(add_order(1, Side::buy, 100, 1'895'000));
+    book.apply(add_order(1, Side::buy, 50, 1'894'000)); // the same ref again
+    EXPECT_FALSE(book.trusted(stock));
+    EXPECT_TRUE(book.feed_trusted());
+    EXPECT_FALSE(book.exhausted(Exhausted::orders));
 }
 
 // Random Changes on the fast book and on the oracle: after every step the touched stock has the

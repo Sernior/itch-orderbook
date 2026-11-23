@@ -398,6 +398,31 @@ deliberate bugs, each caught: the total of a level 64 or more from the best off 
 (2.8 million differences on 2019-12-30, none of them visible in the best levels), and one live order
 in a thousand reported with a wrong number of shares (found at the first full comparison).
 
+## 2026-11-23: running out of capacity
+
+Nothing grows after construction, so the book can run out of room. That is not an error of the
+feed, and the two resources fail differently:
+
+- **order index at `order_limit`**: global. Every stock's next order would be refused too, so the
+  feed is marked untrusted and `exhausted(Exhausted::orders)` says why;
+- **growth arena of the levels full**: local. Only sides past their fixed block need it (200-285
+  a day of 131,072), so only that stock is marked untrusted, and `exhausted(Exhausted::levels)`
+  says why.
+
+`OrderIndex::insert` returns `inserted`, `duplicate` or `full`; a duplicate is found by the probe,
+so it stays a duplicate (an error of the feed on that stock) when the index is full. The handling
+is in two cold, out-of-line functions; in the assembly (GCC and Clang) the normal path falls
+through and the refusal is a conditional jump to the end of `apply`. `bench_book`, interleaved:
+no difference with Clang, at most 0.1 ns with GCC (2026-11-23).
+
+A wrong configuration (`max_orders` not below the slots, `levels_per_side` 0 or too large) now
+throws `std::invalid_argument` at construction, in Release too: it comes from outside.
+
+In a complete system the machine runs a single thread: the one that applies the messages also
+trades. It reads the trust before every decision and, on exhaustion, cancels its orders and
+reports; a failover to an instance with larger capacities is decided by another machine. The other
+cores stay idle, so the book has the L3 and the boost to itself.
+
 ## Tried, kept or dropped (measured)
 
 | Idea | Result |

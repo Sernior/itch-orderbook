@@ -1,8 +1,9 @@
 // Configuration of the fast book: what to take before the open, so no message pays an
 // allocation, and how far ahead to prefetch. The sizes come from the two days we have (a real
 // deployment would take them from recent history, for example the last two or three months);
-// the prefetch distance depends on the machine. Nothing grows after construction: a stock that
-// needs an order past order_limit, or a new level past level_growth, is marked untrusted.
+// the prefetch distance depends on the machine. Nothing grows after construction: an order past
+// order_limit marks the feed untrusted (the capacity is exhausted for every stock), a new level
+// past level_growth marks its stock untrusted (see fast_book.hpp).
 #pragma once
 
 #include <cstddef>

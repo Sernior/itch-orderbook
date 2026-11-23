@@ -64,7 +64,9 @@ struct FastOrders {
     static bool valid(Handle h) { return h != OrderIndex::not_found; }
     [[nodiscard]] Order const& order(Handle h) const { return index.order(h); }
     std::uint32_t reduce(Handle h, std::uint32_t n) { return index.reduce(h, Shares{n}).removed; }
-    bool insert(OrderReference ref, Order const& o) { return index.insert(ref, o); }
+    bool insert(OrderReference ref, Order const& o) {
+        return index.insert(ref, o) == OrderIndex::Insert::inserted;
+    }
     void prefetch(OrderReference ref) const { index.prefetch(ref); }
     [[nodiscard]] std::size_t size() const { return index.size(); }
 };

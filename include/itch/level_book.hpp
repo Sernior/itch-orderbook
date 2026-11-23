@@ -14,7 +14,8 @@
 //   levels, and a side that fills its block moves to one twice as large taken from a second,
 //   growth arena (the old block is not reused). The spec sets no limit on levels per side, so
 //   the growth arena can run out: add() then refuses the level and returns false, and the caller
-//   marks the stock untrusted. Its size comes from configuration.
+//   marks the stock untrusted. Its size comes from configuration; a wrong configuration throws
+//   std::invalid_argument at construction.
 //
 // Design history, measurements and rejected alternatives: docs/book.md.
 #pragma once
@@ -25,11 +26,11 @@
 #include "itch/types.hpp"
 
 #include <algorithm>
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <utility>
 
 namespace itch::book {
@@ -56,10 +57,8 @@ public:
     // levels_per_side: the fixed block of each side (at least 1). growth_levels: the growth
     // arena. Both in levels (16 bytes each), both below 2^32.
     LevelBook(std::size_t levels_per_side, std::size_t growth_levels)
-        : fixed_(LOCATE_COUNT * 2 * levels_per_side), growth_(growth_levels),
+        : fixed_(fixed_levels(levels_per_side, growth_levels)), growth_(growth_levels),
           sides_(LOCATE_COUNT * 2) {
-        assert(levels_per_side >= 1 && levels_per_side <= UINT32_MAX &&
-               growth_levels <= UINT32_MAX);
         for (std::size_t i = 0; i < sides_.size(); ++i) {
             sides_[i] = SideLevels{fixed_.data() + (i * levels_per_side), 0,
                                    static_cast<std::uint32_t>(levels_per_side)};
@@ -189,6 +188,16 @@ private:
         return (std::size_t{std::to_underlying(locate)} * 2) + std::to_underlying(side);
     }
     SideLevels& side_of(Locate locate, Side side) { return sides_[index(locate, side)]; }
+
+    // The size of fixed_; throws if the configuration is wrong (it comes from outside).
+    static std::size_t fixed_levels(std::size_t levels_per_side, std::size_t growth_levels) {
+        if (levels_per_side == 0 || levels_per_side > UINT32_MAX ||
+            growth_levels > UINT32_MAX) {
+            throw std::invalid_argument(
+                "LevelBook: levels_per_side must be 1 to 2^32 - 1, growth_levels below 2^32");
+        }
+        return LOCATE_COUNT * 2 * levels_per_side;
+    }
 
     // Moves a full side to a block twice as large from the growth arena. False if there is no
     // room: nothing changes.

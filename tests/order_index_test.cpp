@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <random>
+#include <stdexcept>
 #include <unordered_map>
 #include <vector>
 
@@ -15,6 +16,7 @@ namespace {
 using namespace itch;
 using itch::book::Order;
 using itch::book::OrderIndex;
+using Insert = itch::book::OrderIndex::Insert;
 using itch::book::Side;
 
 Order order(std::uint32_t shares, std::uint16_t locate = 13, Side side = Side::buy) {
@@ -34,7 +36,7 @@ TEST(OrderIndex, EmptyFindsNothing) {
 
 TEST(OrderIndex, InsertThenFind) {
     OrderIndex index({.capacity = 1024, .max_orders = 512});
-    EXPECT_TRUE(index.insert(OrderReference{42}, order(100, 7, Side::sell)));
+    EXPECT_EQ(index.insert(OrderReference{42}, order(100, 7, Side::sell)), Insert::inserted);
     std::size_t const pos = index.find(OrderReference{42});
     ASSERT_NE(pos, OrderIndex::not_found);
     EXPECT_TRUE(same(index.order(pos), order(100, 7, Side::sell)));
@@ -43,8 +45,8 @@ TEST(OrderIndex, InsertThenFind) {
 
 TEST(OrderIndex, DuplicateInsertChangesNothing) {
     OrderIndex index({.capacity = 1024, .max_orders = 512});
-    EXPECT_TRUE(index.insert(OrderReference{42}, order(100)));
-    EXPECT_FALSE(index.insert(OrderReference{42}, order(50)));
+    EXPECT_EQ(index.insert(OrderReference{42}, order(100)), Insert::inserted);
+    EXPECT_EQ(index.insert(OrderReference{42}, order(50)), Insert::duplicate);
     EXPECT_TRUE(same(index.order(index.find(OrderReference{42})), order(100)));
     EXPECT_EQ(index.size(), 1U);
 }
@@ -52,16 +54,16 @@ TEST(OrderIndex, DuplicateInsertChangesNothing) {
 // No ref value is reserved: 0 and the largest u64 are ordinary keys.
 TEST(OrderIndex, ZeroAndMaxAreValidRefs) {
     OrderIndex index({.capacity = 1024, .max_orders = 512});
-    EXPECT_TRUE(index.insert(OrderReference{0}, order(1)));
-    EXPECT_TRUE(index.insert(OrderReference{UINT64_MAX}, order(2)));
+    EXPECT_EQ(index.insert(OrderReference{0}, order(1)), Insert::inserted);
+    EXPECT_EQ(index.insert(OrderReference{UINT64_MAX}, order(2)), Insert::inserted);
     EXPECT_TRUE(same(index.order(index.find(OrderReference{0})), order(1)));
     EXPECT_TRUE(same(index.order(index.find(OrderReference{UINT64_MAX})), order(2)));
 }
 
 TEST(OrderIndex, EraseRemovesOnlyThatRef) {
     OrderIndex index({.capacity = 1024, .max_orders = 512});
-    index.insert(OrderReference{1}, order(10));
-    index.insert(OrderReference{2}, order(20));
+    EXPECT_EQ(index.insert(OrderReference{1}, order(10)), Insert::inserted);
+    EXPECT_EQ(index.insert(OrderReference{2}, order(20)), Insert::inserted);
     index.erase(index.find(OrderReference{1}));
     EXPECT_EQ(index.find(OrderReference{1}), OrderIndex::not_found);
     EXPECT_TRUE(same(index.order(index.find(OrderReference{2})), order(20)));
@@ -70,7 +72,7 @@ TEST(OrderIndex, EraseRemovesOnlyThatRef) {
 
 TEST(OrderIndex, ReduceKeepsTheOrderUntilItsLastShare) {
     OrderIndex index({.capacity = 1024, .max_orders = 512});
-    index.insert(OrderReference{5}, order(100));
+    EXPECT_EQ(index.insert(OrderReference{5}, order(100)), Insert::inserted);
     auto const partial = index.reduce(index.find(OrderReference{5}), Shares{30});
     EXPECT_EQ(partial.removed, 30U);
     EXPECT_FALSE(partial.gone);
@@ -85,7 +87,7 @@ TEST(OrderIndex, ReduceKeepsTheOrderUntilItsLastShare) {
 // More than the order has: only what it has is removed, and the order is gone.
 TEST(OrderIndex, ReduceClampsAtTheOrdersShares) {
     OrderIndex index({.capacity = 1024, .max_orders = 512});
-    index.insert(OrderReference{5}, order(40));
+    EXPECT_EQ(index.insert(OrderReference{5}, order(40)), Insert::inserted);
     auto const r = index.reduce(index.find(OrderReference{5}), Shares{0xFFFF'FFFF});
     EXPECT_EQ(r.removed, 40U);
     EXPECT_TRUE(r.gone);
@@ -99,14 +101,23 @@ TEST(OrderIndex, RefusesPastItsLimit) {
     EXPECT_EQ(OrderIndex({.capacity = 0, .max_orders = 3}).capacity(), 4U);
     OrderIndex index({.capacity = 4096, .max_orders = 1024});
     for (std::uint32_t i = 1; i <= 1024; ++i) {
-        ASSERT_TRUE(index.insert(OrderReference{i}, order(i)));
+        ASSERT_EQ(index.insert(OrderReference{i}, order(i)), Insert::inserted);
     }
-    EXPECT_FALSE(index.insert(OrderReference{1025}, order(1)));
+    EXPECT_EQ(index.insert(OrderReference{1025}, order(1)), Insert::full);
+    EXPECT_EQ(index.insert(OrderReference{3}, order(1)), Insert::duplicate); // found by the probe
     EXPECT_EQ(index.size(), 1024U);
     EXPECT_EQ(index.find(OrderReference{1025}), OrderIndex::not_found);
     EXPECT_EQ(index.capacity(), 4096U);
     index.erase(index.find(OrderReference{7}));
-    EXPECT_TRUE(index.insert(OrderReference{1025}, order(1)));
+    EXPECT_EQ(index.insert(OrderReference{1025}, order(1)), Insert::inserted);
+}
+
+// A wrong configuration (it comes from outside) throws, in Release too.
+TEST(OrderIndex, WrongSizeThrows) {
+    EXPECT_THROW(OrderIndex({.capacity = 1024, .max_orders = 1024}), std::invalid_argument);
+    EXPECT_THROW(OrderIndex({.capacity = 1000, .max_orders = 1024}), std::invalid_argument);
+    EXPECT_THROW(OrderIndex({.capacity = (std::size_t{1} << 62) + 1, .max_orders = 1}),
+                 std::invalid_argument);
 }
 
 // Many refs, up to the limit: all found afterwards.
@@ -114,7 +125,7 @@ TEST(OrderIndex, KeepsEverythingUpToItsLimit) {
     constexpr std::uint32_t n = 100'000;
     OrderIndex index({.capacity = std::size_t{4} * n, .max_orders = n});
     for (std::uint32_t i = 1; i <= n; ++i) {
-        ASSERT_TRUE(index.insert(OrderReference{i * 7919ULL}, order(i)));
+        ASSERT_EQ(index.insert(OrderReference{i * 7919ULL}, order(i)), Insert::inserted);
     }
     EXPECT_EQ(index.size(), n);
     for (std::uint32_t i = 1; i <= n; ++i) {
@@ -149,8 +160,13 @@ TEST(OrderIndex, MatchesUnorderedMapOnRandomOperations) {
         switch (rng() % 3) {
             case 0: { // insert
                 Order const o = order(static_cast<std::uint32_t>(rng() % 1000) + 1);
-                bool const room = model.size() < limit;
-                bool const expected = room && model.try_emplace(k, o).second;
+                Insert expected = Insert::duplicate;
+                if (!model.contains(k)) {
+                    expected = model.size() < limit ? Insert::inserted : Insert::full;
+                }
+                if (expected == Insert::inserted) {
+                    model.emplace(k, o);
+                }
                 ASSERT_EQ(index.insert(ref, o), expected) << "step " << step;
                 break;
             }
@@ -179,7 +195,7 @@ TEST(OrderIndex, MatchesUnorderedMapOnRandomOperations) {
 
 TEST(OrderIndex, PrefetchChangesNothing) {
     OrderIndex index({.capacity = 1024, .max_orders = 512});
-    index.insert(OrderReference{3}, order(30));
+    EXPECT_EQ(index.insert(OrderReference{3}, order(30)), Insert::inserted);
     index.prefetch(OrderReference{3});
     index.prefetch(OrderReference{999}); // absent: still fine
     EXPECT_EQ(index.size(), 1U);

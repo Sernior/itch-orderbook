@@ -11,8 +11,9 @@
 //   half full.
 // - The capacity and a limit of orders are constructor arguments (configuration, chosen before
 //   the open, so no message pays an allocation). The table never grows: the spec sets no limit
-//   on live orders, so past the limit insert() refuses and the fast book marks the stock
-//   untrusted. The limit is below the capacity, so every probe run ends at an empty slot.
+//   on live orders, so past the limit insert() refuses (Insert::full) and the fast book marks the
+//   feed untrusted. The limit is below the capacity, so every probe run ends at an empty slot.
+// - A wrong configuration throws std::invalid_argument at construction.
 // - prefetch(ref) asks for the ref's home slot ahead of time.
 //
 // Positions returned by find() stay valid until the next erase (which may move entries); insert
@@ -31,6 +32,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 #include <utility>
 
 namespace itch::book {
@@ -55,11 +57,9 @@ public:
     };
 
     explicit OrderIndex(Size size)
-        : entries_(slots(size.capacity)), mask_{entries_.size() - 1},
+        : entries_(slots(size)), mask_{entries_.size() - 1},
           shift_{64 - static_cast<unsigned>(std::countr_zero(entries_.size()))},
-          max_orders_{size.max_orders} {
-        assert(max_orders_ < entries_.size() && "a probe run needs an empty slot to end");
-    }
+          max_orders_{size.max_orders} {}
 
     // The position of `ref`, or not_found.
     [[nodiscard]] std::size_t find(OrderReference ref) const noexcept {
@@ -80,22 +80,28 @@ public:
         return entries_[pos].order;
     }
 
-    // Adds `order` under `ref`; false (and no change) if `ref` is already present or the index
-    // already holds max_orders orders.
-    bool insert(OrderReference ref, Order const& order) {
+    enum class Insert : std::uint8_t {
+        inserted,
+        duplicate, // `ref` is already live
+        full,      // the index already holds max_orders orders
+    };
+
+    // Adds `order` under `ref`; nothing changes unless the result is inserted. A duplicate is
+    // found by the probe, so it is reported as duplicate even when the index is full.
+    [[nodiscard]] Insert insert(OrderReference ref, Order const& order) {
         assert(order.shares != Shares{0} && "a live order has shares");
-        if (size_ == max_orders_) [[unlikely]] {
-            return false;
-        }
         for (std::size_t i = home(ref);; i = (i + 1) & mask_) {
             Entry& e = entries_[i];
             if (e.order.shares == Shares{0}) {
+                if (size_ == max_orders_) [[unlikely]] {
+                    return Insert::full;
+                }
                 e = Entry{order, ref};
                 ++size_;
-                return true;
+                return Insert::inserted;
             }
             if (e.ref == ref) {
-                return false;
+                return Insert::duplicate;
             }
         }
     }
@@ -119,7 +125,8 @@ public:
         return Reduced{removed, gone};
     }
 
-    // pos: from find(), not not_found. The caller may have set the order's shares to 0 already.
+    // Removes the order at pos (from find(), not not_found), whatever its shares. The book goes
+    // through reduce(), which calls it when an order has no shares left; the tests call it too.
     void erase(std::size_t pos) {
         std::size_t hole = pos;
         // Move each later entry of the run into the hole unless its home lies in (hole, j]:
@@ -175,9 +182,17 @@ private:
                                         shift_);
     }
 
-    static std::size_t slots(std::size_t capacity) {
-        assert(capacity <= (std::size_t{1} << 62) && "capacity too large");
-        return std::bit_ceil(std::max(capacity, std::size_t{4}));
+    // The number of slots; throws if the configuration is wrong (it comes from outside).
+    static std::size_t slots(Size size) {
+        if (size.capacity > (std::size_t{1} << 62)) {
+            throw std::invalid_argument("OrderIndex: capacity too large");
+        }
+        std::size_t const n = std::bit_ceil(std::max(size.capacity, std::size_t{4}));
+        if (size.max_orders >= n) {
+            throw std::invalid_argument(
+                "OrderIndex: max_orders must be below the slots, so every probe run ends");
+        }
+        return n;
     }
 
     HugeArray<Entry> entries_; // huge pages when large, every page touched at construction

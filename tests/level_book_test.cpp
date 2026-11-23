@@ -10,6 +10,7 @@
 #include <map>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -117,6 +118,12 @@ TEST(LevelBook, GrowsPastItsBlock) {
 
 // With no room left, a new level is refused and nothing changes; existing levels still work, and
 // removing at a price with no level says so.
+// A wrong configuration (it comes from outside) throws, in Release too.
+TEST(LevelBook, WrongSizeThrows) {
+    EXPECT_THROW(LevelBook(0, growth), std::invalid_argument);
+    EXPECT_THROW(LevelBook(per_side, std::size_t{1} << 32), std::invalid_argument);
+}
+
 TEST(LevelBook, FullArenaRefusesNewLevels) {
     LevelBook book(2, 4); // fixed block 2, growth room for one block of 4
     for (std::uint32_t p = 1; p <= 4; ++p) {
