@@ -52,6 +52,12 @@ TEST(LevelBook, SamePriceAddsUp) {
     EXPECT_TRUE(book.add(stock, Side::buy, Price{1'895'000}, Shares{50}));
     EXPECT_EQ(book.best(stock, Side::buy), quote(1'895'000, 150, 2));
     EXPECT_EQ(book.levels(stock, Side::buy).size(), 1U);
+    auto const level = book.level(stock, Side::buy, Price{1'895'000});
+    ASSERT_TRUE(level.has_value());
+    EXPECT_EQ(level.value_or(Level{}).total, 150U);
+    EXPECT_EQ(level.value_or(Level{}).orders, 2U);
+    EXPECT_EQ(book.level(stock, Side::buy, Price{1'894'000}), std::nullopt);
+    EXPECT_EQ(book.level(stock, Side::sell, Price{1'895'000}), std::nullopt);
 }
 
 TEST(LevelBook, LastOrderGoneErasesTheLevel) {

@@ -92,6 +92,13 @@ TEST(BookBaseline, DrawnExample) {
     books.apply(reduce(3, 150));
     EXPECT_EQ(books.best_ask(stock), std::nullopt);
     EXPECT_EQ(books.live_orders(), 1U); // only ref 4
+    auto const o = books.order(OrderReference{4});
+    ASSERT_TRUE(o.has_value());
+    baseline::Order const got = o.value_or(baseline::Order{});
+    EXPECT_EQ(got.shares, Shares{80});
+    EXPECT_EQ(got.side, Side::buy); // the replaced order's side
+    EXPECT_EQ(books.order(OrderReference{1}), std::nullopt);
+    EXPECT_EQ(books.orders().size(), 1U);
 
     EXPECT_TRUE(books.book(stock).trusted);
     EXPECT_TRUE(books.feed_trusted());

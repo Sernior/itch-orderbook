@@ -2,6 +2,7 @@
 #include "itch/book_config.hpp"
 #include "itch/fast_book.hpp"
 #include "itch/level_book.hpp"
+#include "itch/order_index.hpp"
 #include "itch/types.hpp"
 
 #include <gtest/gtest.h>
@@ -77,6 +78,13 @@ TEST(FastBook, DrawnExample) {
     EXPECT_EQ(book.live_orders(), 1U);
     EXPECT_TRUE(book.trusted(stock));
     EXPECT_TRUE(book.feed_trusted());
+    auto const o = book.order(OrderReference{4});
+    ASSERT_TRUE(o.has_value());
+    Order const got = o.value_or(Order{});
+    EXPECT_EQ(got.shares, Shares{80});
+    EXPECT_EQ(got.price, Price{1'895'500});
+    EXPECT_EQ(got.side, Side::buy);
+    EXPECT_EQ(book.order(OrderReference{1}), std::nullopt); // replaced by 4
 }
 
 // No room for a new level: the stock becomes untrusted, the order is still indexed, and later

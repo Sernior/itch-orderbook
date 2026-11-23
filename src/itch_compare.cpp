@@ -1,13 +1,19 @@
 // Runs the fast book and the oracle side by side on a whole ITCH 5.0 file and compares them:
-// after every book message, the best bid, best ask and trust of the stock it touched; at the end,
-// every stock, the feed trust and the live orders. Each message is framed and parsed once and the
-// same Change goes to both books. Exit code 1 on any difference.
+// - after every book message: the best bid, best ask and trust of the stock it touched, and every
+//   level the message touched (the removed order's, looked up before the change, and the added
+//   order's);
+// - every 2^24 messages and at the end (when the book is empty again): every level of every side
+//   of every stock, the trust of every stock, and every live order (stock, side, price, shares);
+// - at the end also the feed trust and the number of live orders.
+// Each message is framed and parsed once and the same Change goes to both books. Exit code 1 on
+// any difference.
 // Usage: itch_compare <itch-file>
 #include "itch/book.hpp"
 #include "itch/constants.hpp"
 #include "itch/fast_book.hpp"
 #include "itch/framer.hpp"
 #include "itch/level_book.hpp"
+#include "itch/order_index.hpp"
 #include "itch/parser.hpp"
 #include "itch/types.hpp"
 
@@ -43,10 +49,20 @@ std::optional<Quote> as_quote(std::optional<baseline::PriceLevel> const& p) {
 class Both {
 public:
     void apply(Change const& change) {
+        // The order being reduced, before the change: its level is one of those touched.
+        std::optional<baseline::Order> const removed = change.remove_shares != Shares{0}
+                                                           ? oracle_.order(change.remove_ref)
+                                                           : std::nullopt;
         oracle_.apply(change);
         fast_.apply(change);
         ++changes_;
         check(change.locate);
+        if (removed) {
+            check_level(removed->locate, removed->side, removed->price);
+        }
+        if (change.add_shares != Shares{0}) { // for U the side is the removed order's
+            check_level(change.locate, removed ? removed->side : change.side, change.price);
+        }
     }
     void mark_untrusted(Locate locate) {
         oracle_.mark_untrusted(locate);
@@ -60,11 +76,29 @@ public:
 
     void set_offset(std::size_t offset) { offset_ = offset; }
 
+    // Every level, every stock's trust and every live order.
+    void check_all() {
+        for (std::size_t l = 0; l < LOCATE_COUNT; ++l) {
+            Locate const locate{static_cast<std::uint16_t>(l)};
+            check(locate);
+            check_side(locate, Side::buy, oracle_.book(locate).bids);
+            check_side(locate, Side::sell, oracle_.book(locate).asks);
+        }
+        for (auto const& [ref, o] : oracle_.orders()) {
+            std::optional<Order> const f = fast_.order(ref);
+            if (!f || f->locate != o.locate || f->side != o.side || f->price != o.price ||
+                f->shares != o.shares) [[unlikely]] {
+                report("live order", o.locate);
+            }
+        }
+        ++full_checks_;
+    }
+
     // Returns true when the books agree everywhere.
     bool finish() {
-        for (std::size_t l = 0; l < LOCATE_COUNT; ++l) {
-            check(Locate{static_cast<std::uint16_t>(l)});
-        }
+        check_all();
+        std::printf("full comparisons (every level and live order): %llu\n",
+                    static_cast<unsigned long long>(full_checks_));
         std::printf("changes compared: %llu\n", static_cast<unsigned long long>(changes_));
         std::printf("differences: %llu\n", static_cast<unsigned long long>(differences_));
         std::printf("feed trusted: oracle %s, fast %s\n", oracle_.feed_trusted() ? "yes" : "no",
@@ -81,18 +115,59 @@ private:
                           fast_.best_ask(locate) == as_quote(oracle_.best_ask(locate)) &&
                           fast_.trusted(locate) == oracle_.book(locate).trusted;
         if (!same) [[unlikely]] {
-            if (differences_ < 5) {
-                std::printf("difference: locate %u after the message at file offset %zu\n",
-                            static_cast<unsigned>(std::to_underlying(locate)), offset_);
-            }
-            ++differences_;
+            report("best or trust", locate);
         }
+    }
+
+    // The level at `price`: present in both books with the same aggregates, or in neither.
+    void check_level(Locate locate, Side side, Price price) {
+        auto const& b = oracle_.book(locate);
+        std::optional<baseline::Level> expected;
+        if (side == Side::buy) {
+            if (auto const it = b.bids.find(price); it != b.bids.end()) {
+                expected = it->second;
+            }
+        } else if (auto const it = b.asks.find(price); it != b.asks.end()) {
+            expected = it->second;
+        }
+        std::optional<Level> const got = fast_.levels().level(locate, side, price);
+        bool const same = expected.has_value() == got.has_value() &&
+                          (!got || (got->total == expected->total &&
+                                    got->orders == expected->orders));
+        if (!same) [[unlikely]] {
+            report("touched level", locate);
+        }
+    }
+
+    // Every level of a side, in order: the oracle's map is best first, the fast book best last.
+    template <typename Levels>
+    void check_side(Locate locate, Side side, Levels const& expected) {
+        auto const got = fast_.levels().levels(locate, side);
+        bool same = got.size() == expected.size();
+        std::size_t i = got.size();
+        for (auto it = expected.begin(); same && it != expected.end(); ++it) {
+            Level const& g = got[--i];
+            same = LevelBook::price_of(side, g.key) == it->first &&
+                   g.total == it->second.total && g.orders == it->second.orders;
+        }
+        if (!same) [[unlikely]] {
+            report("side", locate);
+        }
+    }
+
+    void report(char const* what, Locate locate) {
+        if (differences_ < 5) {
+            std::printf("difference (%s): locate %u after the message at file offset %zu\n", what,
+                        static_cast<unsigned>(std::to_underlying(locate)), offset_);
+        }
+        ++differences_;
     }
 
     baseline::Books oracle_;
     FastBook fast_;
     std::uint64_t changes_ = 0;
     std::uint64_t differences_ = 0;
+    std::uint64_t full_checks_ = 0;
     std::size_t offset_ = 0;
 };
 
@@ -134,6 +209,9 @@ int main(int argc, char** argv) {
         both->set_offset(it.position());
         parser::parse(*it, translator);
         ++messages;
+        if (messages % (std::size_t{1} << 24) == 0) {
+            both->check_all(); // during the day, when the book is full
+        }
     }
     if (it.position() != size) {
         both->mark_feed_untrusted(); // a truncated file

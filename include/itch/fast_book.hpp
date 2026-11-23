@@ -98,6 +98,14 @@ public:
     }
     [[nodiscard]] bool feed_trusted() const { return feed_trusted_; }
     [[nodiscard]] std::size_t live_orders() const { return orders_.size(); }
+    // The live order `ref`, if any. For tests and comparisons.
+    [[nodiscard]] std::optional<Order> order(OrderReference ref) const {
+        std::size_t const pos = orders_.find(ref);
+        if (pos == OrderIndex::not_found) {
+            return std::nullopt;
+        }
+        return orders_.order(pos);
+    }
     [[nodiscard]] LevelBook const& levels() const { return levels_; }
 
 private:

@@ -134,6 +134,16 @@ public:
         }
     }
 
+    // The level at `price` on a side, if any. For tests and comparisons.
+    [[nodiscard]] std::optional<Level> level(Locate locate, Side side, Price price) const {
+        SideLevels const& s = sides_[index(locate, side)];
+        auto const [pos, found] = position(s, key(side, price));
+        if (!found) {
+            return std::nullopt;
+        }
+        return s.data[pos];
+    }
+
     // Every level of a side, best last. For tests and comparisons.
     [[nodiscard]] std::span<Level const> levels(Locate locate, Side side) const {
         SideLevels const& s = sides_[index(locate, side)];

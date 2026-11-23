@@ -237,6 +237,17 @@ public:
     }
     [[nodiscard]] bool feed_trusted() const { return feed_trusted_; }
     [[nodiscard]] std::size_t live_orders() const { return orders_.size(); }
+    // The live order `ref`, if any, and all of them. For comparisons.
+    [[nodiscard]] std::optional<Order> order(OrderReference ref) const {
+        auto const it = orders_.find(ref);
+        if (it == orders_.end()) {
+            return std::nullopt;
+        }
+        return it->second;
+    }
+    [[nodiscard]] std::unordered_map<OrderReference, Order> const& orders() const {
+        return orders_;
+    }
 
 private:
     Book& mutable_book(Locate locate) { return books_[std::to_underlying(locate)]; }

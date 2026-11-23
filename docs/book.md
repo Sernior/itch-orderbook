@@ -382,6 +382,22 @@ E 34.1, X 37.6, F 47.2, U 72.7 ns, raw.
 D gains the most, as expected from shorter backward shifts on `erase` (2019-01-30 Clang, against
 the isolated run of the latency-tail section: D p99 143.0 -> 91.9, p99.9 327.2 -> 211.3).
 
+## 2026-11-23: itch_compare checks every level
+
+Until now `itch_compare` compared, after every message, only the best bid, best ask and trust of
+the touched stock, and at the end the number of live orders: the deep levels, where the costly
+inserts and erases happen, were never compared on a whole day. Now it also compares:
+
+- after every message, every level the message touched: the reduced order's (its stock, side and
+  price looked up in the oracle before the change) and the added order's;
+- every 2^24 messages, while the book is full, and at the end: every level of every side of every
+  stock, in order, and every live order (stock, side, price, shares), besides their number.
+
+Both days, GCC and Clang: 0 differences; 17 and 22 full comparisons; 105 and 128 s. Two
+deliberate bugs, each caught: the total of a level 64 or more from the best off by one on an add
+(2.8 million differences on 2019-12-30, none of them visible in the best levels), and one live order
+in a thousand reported with a wrong number of shares (found at the first full comparison).
+
 ## Tried, kept or dropped (measured)
 
 | Idea | Result |
