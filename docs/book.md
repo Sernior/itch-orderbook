@@ -425,10 +425,10 @@ cores stay idle, so the book has the L3 and the boost to itself.
 
 ## 2026-11-23: the numbers of the README
 
-Core 2 isolated as above; desktop applications closed and background services stopped (automatic
-updates, snap, docker, cron and others); load average 0.2 at the start. Three runs each,
-interleaved; one `latency_book` run each. 0 page faults and 0 voluntary context switches in every
-latency run.
+CPU 2 and its SMT sibling, CPU 8, isolated as above (the program on CPU 2, CPU 8 idle); desktop
+applications closed and background services stopped (automatic updates, snap, docker, cron and
+others); load average 0.2 at the start. Three runs each, interleaved; one `latency_book` run each.
+0 page faults and 0 voluntary context switches in every latency run.
 
 | | 2019-12-30 GCC | 2019-12-30 Clang | 2019-01-30 GCC | 2019-01-30 Clang |
 |---|---|---|---|---|

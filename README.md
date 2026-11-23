@@ -24,7 +24,8 @@ from them on any message.
 | One message alone: p99 / p99.9 / p99.99 | 136 / 300 / 464 ns | 123 / 204-232 / 409-423 ns |
 | Differences from the reference book | 0 in 263,241,937 changes | 0 in 363,118,215 changes |
 
-Ryzen 5 7600X, one core isolated from the kernel, file already in memory; GCC 13.3 and Clang 18.1,
+Ryzen 5 7600X, one physical core isolated from the kernel with both its hardware threads (the
+program on one, the other idle), file already in memory; GCC 13.3 and Clang 18.1,
 `-O3 -march=native`; 2026-11-23. Percentiles are raw: they include the 15.7 ns of reading the
 clock, and below about 200 ns they fall on the 10 ns steps of this CPU's time-stamp counter.
 How each number was measured, and its history: [docs/book.md](docs/book.md).
@@ -126,8 +127,8 @@ taskset -c 2 build/gcc-release/bench/latency_book data/12302019.NASDAQ_ITCH50 ah
 | `gcc-release`, `clang-release` | `-O3 -march=native`, tools and benchmarks |
 | `clang-tidy` | fails on the rules in `.clang-tidy` |
 
-The tests do not need the data. For stable numbers: a core isolated from the kernel
-(`isolcpus`, `nohz_full`), the file in memory, nothing else running.
+The tests do not need the data. For stable numbers: a physical core isolated from the kernel,
+with its SMT sibling (`isolcpus`, `nohz_full`), the file in memory, nothing else running.
 
 ## Layout
 
