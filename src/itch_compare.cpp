@@ -1,4 +1,5 @@
-// Runs the fast book and the oracle side by side on a whole ITCH 5.0 file and compares them:
+// Applies every message of a whole ITCH 5.0 file to the fast book and to the oracle, one after the
+// other, and compares them:
 // - after every book message: the best bid, best ask and trust of the stock it touched, and every
 //   level the message touched (the removed order's, looked up before the change, and the added
 //   order's);

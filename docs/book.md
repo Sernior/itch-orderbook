@@ -168,9 +168,9 @@ largest had 4,227.
 **Checks.** A differential test applies random `Change`s, errors included but rare and spread
 over 64 stocks (an untrusted stock stays untrusted and would hide later errors), to the fast book
 and the oracle, and compares the touched stock after every step; three deliberate bugs (no
-stock check, no "more than it has" check, wrong side for U) each made it fail. `itch_compare`, the
-two books side by side after every message: 263,241,937 `Change`s on 2019-12-30 and 363,118,215 on
-2019-01-30, no difference, same feed trust and live orders.
+stock check, no "more than it has" check, wrong side for U) each made it fail. `itch_compare`,
+every message applied to both books and the two compared after it: 263,241,937 `Change`s on
+2019-12-30 and 363,118,215 on 2019-01-30, no difference, same feed trust and live orders.
 
 **Cost**, 2019-12-30 (GCC / Clang, ns per message):
 
@@ -422,6 +422,29 @@ In a complete system the machine runs a single thread: the one that applies the 
 trades. It reads the trust before every decision and, on exhaustion, cancels its orders and
 reports; a failover to an instance with larger capacities is decided by another machine. The other
 cores stay idle, so the book has the L3 and the boost to itself.
+
+## 2026-11-23: the numbers of the README
+
+Core 2 isolated as above; desktop applications closed and background services stopped (automatic
+updates, snap, docker, cron and others); load average 0.2 at the start. Three runs each,
+interleaved; one `latency_book` run each. 0 page faults and 0 voluntary context switches in every
+latency run.
+
+| | 2019-12-30 GCC | 2019-12-30 Clang | 2019-01-30 GCC | 2019-01-30 Clang |
+|---|---|---|---|---|
+| `bench_book`, fast book, ns per message | 30.0-30.2 | 28.6-29.0 | 28.6-28.9 | 27.6-27.7 |
+| `bench_book`, reference book | 173.4 | 172.6 | 159.5 | 162.6 |
+| `latency_book` mean, ns | 40.2 | 40.5 | 39.0 | 39.4 |
+| p50 / p90 | 40.7 / 61.2 | 40.7 / 61.2 | 30.5 / 50.9 | 40.7 / 50.9 |
+| p99 / p99.9 | 136.2 / 299.9 | 136.2 / 299.9 | 122.6 / 231.7 | 122.6 / 204.4 |
+| p99.99 / max | 463.6 / 16,962 | 463.6 / 22,963 | 422.7 / 11,532 | 409.1 / 20,138 |
+
+Latency numbers are raw (the empty timed interval, 15.7 ns on average, is included). The same
+configuration with the desktop in use, earlier the same day (not interleaved with these): 30.9-31.1
+ns per message on 2019-12-30 with GCC; and p99.9 on 2019-01-30 with Clang was 272.6 on 22/11. The
+other cores share the L3 and the memory, and their activity shows, most in the tail; not measured
+as a controlled experiment. The reference book measured 204-206 ns on 2019-12-30 on 17/11; the
+difference was not examined.
 
 ## Tried, kept or dropped (measured)
 

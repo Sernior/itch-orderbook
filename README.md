@@ -1,118 +1,155 @@
 # itch-orderbook
 
-Rebuilds the NASDAQ order book from a full trading day of TotalView-ITCH 5.0 messages, correctly
-and fast, and measures both. C++23, GCC and Clang, Linux.
+Rebuilds the order book of every NASDAQ stock from a full trading day of TotalView-ITCH 5.0
+messages, and checks it message by message against a simple reference book. C++23, Linux, GCC and
+Clang.
 
-Status: the message framer and the parser are done (`include/itch/framer.hpp`, `parser.hpp`; notes
-in `docs/framer.md` and `docs/parser.md`); the order book is next.
+It follows every order, and keeps for each stock and side the price levels with their total shares
+and number of orders: an aggregated book, without the queue of orders at each price. It reads a
+recorded day from a file. There is no logging or monitoring, and no recovery path: a stock, or the
+whole feed, that becomes untrusted stays untrusted until the end of the day.
 
-## Build and test
+On one core a whole day of 268 million messages is applied at 28-30 ns per message, about six
+times faster than the same rules on `std::map` and `std::unordered_map`, and with no difference
+from them on any message.
 
-Requirements: Linux, CMake 3.25+, GCC 13+ or Clang 17+. GoogleTest and Google Benchmark are
-downloaded by CMake. Optional: `clang-tidy-18`, `perf`.
+## Results
+
+| | 2019-12-30 | 2019-01-30 |
+|---|---|---|
+| Messages | 268,744,780 | 368,366,634 |
+| Fast book, ns per message (GCC / Clang) | 30.0-30.2 / 28.6-29.0 | 28.6-28.9 / 27.6-27.7 |
+| Reference book, ns per message (GCC / Clang) | 173 / 173 | 159 / 163 |
+| One message alone: mean, minus the clock's own cost | 24-25 ns | 23-24 ns |
+| One message alone: p99 / p99.9 / p99.99 | 136 / 300 / 464 ns | 123 / 204-232 / 409-423 ns |
+| Differences from the reference book | 0 in 263,241,937 changes | 0 in 363,118,215 changes |
+
+Ryzen 5 7600X, one core isolated from the kernel, file already in memory; GCC 13.3 and Clang 18.1,
+`-O3 -march=native`; 2026-11-23. Percentiles are raw: they include the 15.7 ns of reading the
+clock, and below about 200 ns they fall on the 10 ns steps of this CPU's time-stamp counter.
+How each number was measured, and its history: [docs/book.md](docs/book.md).
+
+## How it works
 
 ```
+file (mmap) -> framer -> parser -> Translator -> Change -> book
+               length    one        one message    "remove n shares from an order,
+               prefix    message    = one Change     then add an order"
+```
+
+- **Framer** ([docs/framer.md](docs/framer.md)): splits the stream at each 2-byte length, a lazy
+  range of messages.
+- **Parser** ([docs/parser.md](docs/parser.md), [docs/wire.md](docs/wire.md)): one message in, a
+  typed struct out to a handler; no I/O, no allocation. Fields are read at their specification
+  offsets with `memcpy` and a byte swap, never by casting the buffer.
+- **Translator**: the seven messages that change a book (add, add with attribution, execute,
+  execute at a price, cancel, delete, replace) become one uniform `Change`. The book has a single
+  operation and a single code path.
+- **Book** ([docs/book.md](docs/book.md)): `FastBook`, an order table and price levels, built for
+  speed; `baseline::Books`, on standard containers, built to be obviously right. Both take the
+  same `Change`s.
+
+Framing and parsing cost a few ns per message. The rest is the book, and in the book, the memory.
+
+## Design choices
+
+Each one was measured against its alternatives; the numbers, and the ideas that were dropped, are
+in [docs/book.md](docs/book.md).
+
+- **Memory sets the pace, not branches.** A day touches about two million live orders spread over
+  hundreds of MiB, so most lookups miss the cache. Experiments that removed mispredicted branches
+  saved nothing when they cost one more cache line; the design counts cache lines per message.
+- **Prefetch from the future.** The framer knows the next messages before they are applied: their
+  order slots and level headers are requested 8 messages ahead, then the best levels halfway.
+  From about 70 to about 35 ns per message, without changing the order of the messages.
+- **The order inside its slot.** An open-addressing table: Fibonacci hashing, linear probing,
+  deletion by shifting back (no tombstones). Sized once: 2^25 slots, at most 6% full on these
+  days; the shorter probes are worth about 3 ns per message over a quarter full.
+- **The best price at the back.** Per stock and side, a sorted array of levels where most changes
+  happen at the end; bids are keyed by price and asks by its complement, so both sides share one
+  comparison and one code path.
+- **No allocation after the open.** All memory, about 1.3 GiB, is taken and touched at
+  construction, on huge pages. Nothing is allocated during the day: when a configured capacity
+  runs out the book says so instead of pausing to allocate.
+- **Distrust instead of crashing.** A malformed message makes the whole feed untrusted, an
+  inconsistent one (an unknown order, too many shares) only its stock, a full order table the feed
+  and a full level arena the stock, each with its reason. Untrusted means "no prices", never
+  a wrong price.
+- **Only the specification is a guarantee.** Constraints in the code come from the ITCH
+  specification; the two days of data only evaluate designs and choose defaults.
+
+## Correctness
+
+- `itch_compare` applies every message of a whole day to both books, one after the other, then
+  compares them: the best prices, the trust and every price level the message touched; every 2^24
+  messages and at the end, every level of every stock and every live order. Two deliberate bugs
+  were both caught.
+- Unit and differential tests (random operations against standard-container models, themselves
+  checked with deliberate bugs) run under AddressSanitizer and UBSan with GCC and Clang;
+  `clang-tidy` is part of the build.
+
+## The latency tail
+
+On a core that was pinned but shared with the kernel, most messages slower than 1 µs were the
+1 kHz timer tick and preemption; isolating the core removed them. Taking all memory before the open
+removed the page faults. What is left is the book's own memory traffic: cache misses, and the rare
+price level inserted far from the best, which moves the levels behind it.
+Details: [docs/book.md](docs/book.md).
+
+## Build and reproduce
+
+Requirements: Linux, CMake 3.25+, GCC 13+ or Clang 17+. GoogleTest and Google Benchmark are
+downloaded by CMake (offline: `-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=<path>` and
+`-DFETCHCONTENT_SOURCE_DIR_GOOGLEBENCHMARK=<path>`). Optional: `clang-tidy-18`, `perf`.
+
+```
+# tests
 cmake --preset gcc-asan && cmake --build --preset gcc-asan && ctest --preset gcc-asan
+# tools and benchmarks
+cmake --preset gcc-release && cmake --build --preset gcc-release
+
+scripts/fetch_data.sh             # 2019-12-30: 3.5 GB download, 8.25 GB on disk, in data/
+scripts/fetch_data.sh 01302019    # optional second day: 4.8 GB, 11.2 GB
+
+# every message to both books, compared after each one; about 2 minutes
+build/gcc-release/itch_compare data/12302019.NASDAQ_ITCH50
+# ns per message, the book as configured (without the filter: every variant and the reference)
+ITCH_FILE=data/12302019.NASDAQ_ITCH50 build/gcc-release/bench/bench_book \
+    --benchmark_filter=BM_FastPrefetch2/8/
+# one message at a time, on core 2
+taskset -c 2 build/gcc-release/bench/latency_book data/12302019.NASDAQ_ITCH50 ahead2
 ```
 
 | Preset | Use |
 |---|---|
 | `gcc-asan`, `clang-asan` | Debug, AddressSanitizer + UBSan, tests |
-| `gcc-release`, `clang-release` | `-O3 -march=native`, `itch_count` and benchmarks |
-| `clang-tidy` | fails on the rules in `.clang-tidy`; after changing that file, build with `--clean-first` |
+| `gcc-release`, `clang-release` | `-O3 -march=native`, tools and benchmarks |
+| `clang-tidy` | fails on the rules in `.clang-tidy` |
 
-## Data
+The tests do not need the data. For stable numbers: a core isolated from the kernel
+(`isolcpus`, `nohz_full`), the file in memory, nothing else running.
+
+## Layout
 
 ```
-scripts/fetch_data.sh                                    # 3.5 GB download, 8.25 GB on disk, in data/
-scripts/fetch_data.sh 01302019                           # optional second day: 4.8 GB, 11.2 GB
-build/gcc-release/itch_count data/12302019.NASDAQ_ITCH50  # 268,744,780 messages
-build/gcc-release/itch_check data/12302019.NASDAQ_ITCH50  # parser checks, prints OK
-ITCH_FILE=data/12302019.NASDAQ_ITCH50 build/gcc-release/bench/bench_framer
+include/itch/   framer, parser, books, configuration (header-only)
+src/            itch_count, itch_check, itch_book, itch_compare
+bench/          Google Benchmark suites, latency_book
+tests/          GoogleTest suites; tests/asm checks generated code
+docs/           design notes and measurements; conventions.md
+scripts/        fetch_data.sh, perf_check.sh
 ```
 
-The file is NASDAQ's public sample of 2019-12-30. The tests do not need it.
+Coding conventions: [docs/conventions.md](docs/conventions.md).
 
-## Results
+## Acknowledgements
 
-Work in progress: the order book does not exist yet.
-
-| | Full day (12302019, 268,744,780 messages, 8.25 GB) |
-|---|---|
-| Framer, counting messages by type | 0.37 s, about 1.4 ns and 7.6 cycles per message |
-| Parser, checked with `itch_check` | 0 malformed or unknown; counts equal to the type bytes |
-
-| | Benchmark (first 256 MiB, 7.8 million messages) |
-|---|---|
-| Framer + parser, every message dispatched | about 3.7 ns per message, 2.7 times the framer |
-
-Most of the parser's cost is branch mispredictions on the message type, which the order flow
-makes hard to predict. Ryzen 5 7600X (Zen 4), GCC 13.3 and Clang 18.1, `-O3 -march=native`, data
-already in RAM, one core. How it was measured, and what was tried: [docs/framer.md](docs/framer.md),
-[docs/parser.md](docs/parser.md).
-
-## Coding conventions
-
-**Includes**
-- Order: the project's own headers first, then the standard library, then third-party libraries
-  (GoogleTest, Google Benchmark), then system headers (`<sys/mman.h>`). A blank line between groups,
-  alphabetical order inside each group.
-- Include what you use: every header includes what it names directly, never relying on what
-  another header happens to include.
-
-**Names and namespaces**
-- Types and concepts in `PascalCase` (`MessageIterator`, `WireUnsigned`); functions and variables in
-  `snake_case` (`read_be`, `position`); private members end with `_` (`current_`).
-- One namespace per component (`itch::framer`); building blocks shared by several components live
-  directly in `itch` (`itch::read_be`).
-- Inside a namespace, names from an enclosing namespace are used unqualified: `read_be`, not
-  `itch::read_be`, inside `itch::framer`.
-- Reference implementations kept for benchmarks and tests go in a nested `baseline` namespace.
-
-**Code**
-- Template constraints go in a `requires` clause, not in the template parameter list, without
-  parentheses when the constraint is a single concept: `requires WireUnsigned<T>`.
-- Functions whose result must not be ignored are `[[nodiscard]]`.
-- `noexcept` only on functions without preconditions (`read_be` on a fixed-size span, not on a
-  pointer; not on `operator++` of an iterator). Types kept in containers check a nothrow move
-  with `static_assert(std::is_nothrow_move_constructible_v<T>)`.
-- `const` on everything that does not change, except parameters passed by value, always to the
-  right of what it makes constant (east const): `std::size_t const n`, `std::byte const* p`.
-- Lines of at most 100 columns.
-- Wire fields are read with `read_be` (`memcpy`, swap only on little-endian hosts). No
-  `reinterpret_cast` and no C-style casts.
-- The `clang-tidy` preset fails the build on the rules it can check (`.clang-tidy`): casts,
-  `const`, includes, common bugs.
-- Prices are integers with 4 implied decimals, never floating point. Identifiers and quantities
-  get strong types.
-- Components are connected with templates, not virtual functions.
-
-**Checks**
-- Data from outside (file, network): always checked, also in Release.
-- Violations of our own contracts: `assert(cond && "message")` plus a death test; no Release cost.
-
-**Comments and docs**
-- Comments describe the current code only. History, dated measurements and rejected alternatives
-  go in `docs/<component>.md`, and the header points there.
-
-**Tests**
-- GoogleTest, run under AddressSanitizer + UBSan with `-D_GLIBCXX_ASSERTIONS` (presets `gcc-asan`,
-  `clang-asan`).
-- Byte buffers have the exact size, so a read past the end is caught. Expected values of byte
-  tests are written in hex.
-- Death tests go in a suite whose name ends in `DeathTest` and are skipped when `NDEBUG` is
-  defined.
-
-**Measurements**
-- Benchmarks in Release only (`-O3 -march=native`). The measured code sits in a `noinline`
-  function, is built with GCC and Clang, and variants are run interleaved on a pinned core.
-- Every number in `docs/` says when and how it was measured.
-- Before committing changes to hot code, run `scripts/perf_check.sh` (x86-64): it compares the
-  code with a fixed assembly reference in the same run. The first run records the ratio for your
-  CPU and compiler in `build/perf_baseline.json`; later runs fail if it grows by more than 5%.
-
-**Git**
-- Commit messages in English, imperative mood. Data files are never committed.
+- Donald E. Knuth, *The Art of Computer Programming*, Volume 3, Section 6.4 (Hashing): Fibonacci
+  hashing, and deletion with linear probing (Algorithm R), the backward shift of the order table.
+- Sergey Slotin, the "Binary Search" chapter of *Algorithms for Modern Hardware*
+  (en.algorithmica.org/hpc) and his CppCon 2022 talk on optimizing binary search: the branch-free
+  and prefetching searches tried on the price levels, and the way of thinking about memory behind
+  many of the experiments.
 
 ---
 
