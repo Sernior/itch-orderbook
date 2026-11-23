@@ -116,4 +116,6 @@ already in RAM, one core. How it was measured, and what was tried: [docs/framer.
 
 ---
 
-Copyright (c) 2026 Federico Abrignani. All rights reserved.
+Copyright (c) 2026 Federico Abrignani. Source-available under the PolyForm Noncommercial License
+1.0.0 (see LICENSE): free for noncommercial purposes, including personal study, research and
+education. Commercial use requires a separate agreement.
