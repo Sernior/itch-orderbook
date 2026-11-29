@@ -24,6 +24,34 @@ Rebuild every stock's book from the order messages (A, F, E, C, X, D, U): for ea
 levels with total shares and number of orders; queries for the best bid and ask. Prices and
 references are trusted only as far as the spec promises.
 
+## The book today
+
+The dated sections below are a log, in the order things were tried. This is where they ended up.
+
+- **Input**: one `Change` per book message, "remove n shares from an order, then add an order",
+  built by the `Translator` ([design](#2026-11-17-design)).
+- **Orders** (`OrderIndex`): open addressing, the 12-byte `Order` inside a 24-byte slot,
+  Fibonacci hashing, linear probing, deletion by backward shift; 2^25 slots, at most 2^23 live
+  orders, 6% full on these days ([order index](#2026-11-17-the-order-index),
+  [without rehash](#2026-11-22-order-index-without-rehash)).
+- **Levels** (`LevelBook`): per stock and side, 16-byte levels sorted with the best at the back;
+  bids keyed by price, asks by its complement; the last 8 searched one by one, the rest by binary
+  search. A fixed block of 256 per side, then a growth arena ([levels](#2026-11-18-the-levels),
+  [without the heap](#2026-11-22-levels-without-the-heap)).
+- **Prefetch**: the replay loop runs 8 messages ahead. When a message enters the ring, its order
+  slots, the line after them and its stock's level headers are requested; halfway, the best levels
+  ([fast book](#2026-11-18-the-fast-book)).
+- **Memory**: about 1.3 GiB, all taken and touched at construction, on huge pages; nothing is
+  allocated after the open.
+- **Trust**: a malformed message makes the feed untrusted, an inconsistent one its stock; a full
+  order table the feed, a full growth arena the stock, each recorded in `exhausted()`
+  ([running out of capacity](#2026-11-23-running-out-of-capacity)).
+- **Checked**: `itch_compare` against the oracle, every touched level after every message and the
+  whole book every 2^24 messages, 0 differences on both days
+  ([itch_compare](#2026-11-23-itch_compare-checks-every-level)).
+- **Cost**: 27.6-30.2 ns per message; one message alone, raw, p99 123-136 ns and p99.99 409-464 ns
+  ([numbers](#2026-11-23-the-numbers-of-the-readme), [tail](#2026-11-22-the-latency-tail)).
+
 ## 2026-11-17: design
 
 **One operation for every message: the `Change`.** Each book message becomes "remove n shares from
