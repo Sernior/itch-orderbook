@@ -92,6 +92,10 @@ public:
                 report("live order", o.locate);
             }
         }
+        // Every oracle order is in the fast book; with the same number, nothing more is there.
+        if (oracle_.live_orders() != fast_.live_orders()) [[unlikely]] {
+            report("number of live orders", unbound_locate);
+        }
         ++full_checks_;
     }
 

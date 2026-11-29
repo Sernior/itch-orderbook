@@ -220,9 +220,10 @@ branches are predicted.
 `bench/latency_book.cpp`: the time of `parse()` (`Translator` and `FastBook::apply` included) for
 every message of a day, read with `rdtsc` between two `lfence`, in a log-linear histogram (buckets
 about 6% wide; pN is the upper bound of the first bucket with more than N% of the messages at or
-below it). The fences stop the CPU from overlapping one
-message with the next, so these are costs of one message at a time, higher than the throughput
-figures. Prefetches of later messages are issued outside the timed interval.
+below it). The fences stop the CPU from overlapping one message with the next, so these are costs
+of one message at a time. They are not comparable with the throughput figures in either direction:
+they include the cost of the timer (below), and they leave out framing, the replay loop and the
+prefetches of later messages, which are issued outside the timed interval.
 
 **Clock resolution.** On this CPU the TSC runs at 4.691 GHz but advances in steps of 46-47 ticks,
 about 10 ns (two back-to-back `rdtsc`: 1, 46 or 47 ticks apart; measured 2026-11-22). Every
@@ -477,10 +478,10 @@ workload the memory, not the branch predictor, sets the pace.
   `reduce()`, while the whole book did not change: not examined.
 - Specializing `apply` per message type (with one call site GCC inlines it and drops the remove
   part): small expected gain, not tried.
-- Whether D and U that empty a level far from the best are slow the same way (`vector::erase`):
-  the message does not carry the price, not measured.
-- Messages over 2 µs on an isolated core: a mix of deep inserts, vector growth and others, not
-  fully attributed.
+- Whether D and U that empty a level far from the best are slow the same way (the levels behind it
+  move): the message does not carry the price, not measured.
+- Messages over 2 µs on an isolated core: a mix of deep inserts, sides growing past their block
+  and others, not fully attributed.
 - Some runs on the isolated core have as many voluntary context switches as page faults (9 and
   9, 14 and 14) and a maximum of 160-195 µs; the others have none. Not examined.
 - Latency with only a few stocks' books (the warm-cache case) is not measured.

@@ -20,14 +20,15 @@ from them on any message.
 | Messages | 268,744,780 | 368,366,634 |
 | Fast book, ns per message (GCC / Clang) | 30.0-30.2 / 28.6-29.0 | 28.6-28.9 / 27.6-27.7 |
 | Reference book, ns per message (GCC / Clang) | 173 / 173 | 159 / 163 |
-| One message alone: mean, minus the clock's own cost | 24-25 ns | 23-24 ns |
 | One message alone: p99 / p99.9 / p99.99 | 136 / 300 / 464 ns | 123 / 204-232 / 409-423 ns |
 | Differences from the reference book | 0 in 263,241,937 changes | 0 in 363,118,215 changes |
 
 Ryzen 5 7600X, one physical core isolated from the kernel with both its hardware threads (the
 program on one, the other idle), file already in memory; GCC 13.3 and Clang 18.1,
-`-O3 -march=native`; 2026-11-23. Percentiles are raw: they include the 15.7 ns of reading the
-clock, and below about 200 ns they fall on the 10 ns steps of this CPU's time-stamp counter.
+`-O3 -march=native`; 2026-11-23. One message alone is timed between two fenced reads of the
+time-stamp counter: the interval covers parsing and applying that message only (framing, the loop
+and the prefetch of later messages are outside it) and includes about 15.7 ns of reading the
+clock. Below about 200 ns these times fall on the 10 ns steps of this CPU's counter.
 How each number was measured, and its history: [docs/book.md](docs/book.md).
 
 ## How it works
@@ -156,4 +157,5 @@ Coding conventions: [docs/conventions.md](docs/conventions.md).
 
 Copyright (c) 2026 Federico Abrignani. Source-available under the PolyForm Noncommercial License
 1.0.0 (see LICENSE): free for noncommercial purposes, including personal study, research and
-education. Commercial use requires a separate agreement.
+education. Commercial use requires a separate agreement: contact me through GitHub
+(github.com/Sernior).

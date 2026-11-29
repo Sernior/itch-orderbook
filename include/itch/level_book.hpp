@@ -1,5 +1,5 @@
-// Price levels of the fast book: for each stock and side, a vector of levels sorted by key, the
-// best level at the back.
+// Price levels of the fast book: for each stock and side, the levels sorted by key in a block of
+// memory taken at construction, the best level at the back.
 //
 // - A level is only its aggregates: key, number of orders, total shares (16 bytes, 4 per cache
 //   line). Orders find their level by (locate, side, price): the price is kept in the Order.

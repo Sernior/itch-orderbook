@@ -10,9 +10,7 @@
 //   feed is marked untrusted;
 // - no room for a new level (growth arena full): local (only very deep sides need it), so only
 //   the stock is marked untrusted.
-// Both are handled out of the hot path (cold functions). In a complete system a single thread
-// applies the messages and trades: it reads the trust before every decision and, on exhaustion,
-// cancels its orders and reports; another machine decides a failover. No other thread runs.
+// Both are handled out of the hot path (cold functions).
 //
 // Design history, measurements and rejected alternatives: docs/book.md.
 #pragma once
