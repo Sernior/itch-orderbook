@@ -1,17 +1,19 @@
 # itch-orderbook
 
-Rebuilds the order book of every NASDAQ stock from a full trading day of TotalView-ITCH 5.0
+Rebuilds the aggregated order book of every NASDAQ stock (market by price: for each side and
+price, the total shares and the number of orders) from a full trading day of TotalView-ITCH 5.0
 messages, and checks it message by message against a simple reference book. C++23, Linux, GCC and
 Clang.
 
-It follows every order, and keeps for each stock and side the price levels with their total shares
-and number of orders: an aggregated book, without the queue of orders at each price. It reads a
-recorded day from a file. There is no logging or monitoring, and no recovery path: a stock, or the
-whole feed, that becomes untrusted stays untrusted until the end of the day.
+It follows every order to keep the levels exact, but not the queue of orders at each price. It
+reads a recorded day from a file. There is no logging or monitoring, and no recovery path: a
+stock, or the whole feed, that becomes untrusted stays untrusted until the end of the day.
 
-On one core a whole day of 268 million messages is applied at 28-30 ns per message, about six
-times faster than the same rules on `std::map` and `std::unordered_map`, and with no difference
-from them on any message.
+Two books take the same messages: the **fast book**, built for speed (an open-addressing table of
+orders, sorted arrays of price levels, all memory taken before the open), and the **reference
+book**, the same rules on `std::map` and `std::unordered_map`, built to be obviously right. On one
+core the fast book applies a whole day of 268 million messages at 28-30 ns per message, about six
+times faster than the reference, with no difference from it on any message.
 
 ## Results
 
@@ -23,14 +25,8 @@ from them on any message.
 | One message alone: p99 / p99.9 / p99.99 | 136 / 300 / 464 ns | 123 / 204-232 / 409-423 ns |
 | Differences from the reference book | 0 in 263,241,937 changes | 0 in 363,118,215 changes |
 
-Ryzen 5 7600X, one physical core isolated from the kernel with both its hardware threads (the
-program on one, the other idle), nothing else running, file already in memory; GCC 13.3 and
-Clang 18.1, `-O3 -march=native`; 2026-11-23 (setup `quiet`, [docs/setups.md](docs/setups.md)).
-One message alone is timed between two fenced reads of the time-stamp counter: the interval covers
-parsing and applying that message only (framing, the loop and the prefetch of later messages are
-outside it) and includes about 15.7 ns of reading the clock. Below about 200 ns these times fall
-on the 10 ns steps of this CPU's counter.
-How each number was measured, and its history: [docs/book.md](docs/book.md).
+Setup `quiet` ([docs/setups.md](docs/setups.md)), 2026-11-23. How each number was measured:
+[docs/book.md](docs/book.md).
 
 ## How it works
 
@@ -48,9 +44,8 @@ file (mmap) -> framer -> parser -> Translator -> Change -> book
 - **Translator**: the seven messages that change a book (add, add with attribution, execute,
   execute at a price, cancel, delete, replace) become one uniform `Change`. The book has a single
   operation and a single code path.
-- **Book** ([docs/book.md](docs/book.md)): `FastBook`, an order table and price levels, built for
-  speed; `baseline::Books`, on standard containers, built to be obviously right. Both take the
-  same `Change`s.
+- **Book** ([docs/book.md](docs/book.md)): the fast book is `FastBook`, the reference book
+  `baseline::Books`; both take the same `Change`s.
 
 Framing and parsing cost a few ns per message. The rest is the book, and in the book, the memory.
 
