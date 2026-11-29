@@ -56,7 +56,9 @@ preset `clang-tidy`) and by the tests; the others by review.
 ## Measurements
 - Benchmarks in Release only (`-O3 -march=native`). The measured code sits in a `noinline`
   function, is built with GCC and Clang, and variants are run interleaved on a pinned core.
-- Every number in `docs/` says when and how it was measured.
+- Every number in `docs/` says what was measured, how, when, and in which setup
+  ([setups.md](setups.md)). A new state of the machine is a new setup there, not a description
+  repeated next to the numbers.
 - Before committing changes to hot code, run `scripts/perf_check.sh` (x86-64): it compares the
   code with a fixed assembly reference in the same run. The first run records the ratio for your
   CPU and compiler in `build/perf_baseline.json`; later runs fail if it grows by more than 5%.

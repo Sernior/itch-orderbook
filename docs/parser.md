@@ -1,8 +1,9 @@
 # Parser: design and measurements
 
 Notes on `include/itch/types.hpp`, `messages.hpp` and `parser.hpp`: why the parser looks the way it
-does, how it was checked, and what it costs. Measurement conditions as in
-[framer.md](framer.md#measurement-conditions) unless stated otherwise.
+does, how it was checked, and what it costs. Setup `pinned` ([setups.md](setups.md)) for
+everything in this file; other conditions as in [framer.md](framer.md#measurement-conditions)
+unless stated otherwise.
 
 ## The job
 

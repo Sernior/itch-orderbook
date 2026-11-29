@@ -4,7 +4,8 @@ Notes on `include/itch/book.hpp` (the `Change`, the `Translator` and the oracle
 `baseline::Books`), `fast_book.hpp`, `order_index.hpp`, `level_book.hpp`, `book_config.hpp` and
 `huge_array.hpp`: why the book looks the way it does, how it was checked, and what it costs.
 
-Measurement conditions as in [framer.md](framer.md#measurement-conditions), with two days of data:
+Each dated section with measurements names its setup ([setups.md](setups.md)). Two days of
+data:
 
 | Day | Bytes | Messages |
 |---|---|---|
@@ -91,6 +92,8 @@ updated: untrusted means "no prices until recovered", not "thrown away".
 
 ## 2026-11-17: the oracle
 
+Setup `pinned`.
+
 `baseline::Books`: `std::map` levels per side (bids with `std::greater<>`, so the best of both is
 `begin()`), a `std::unordered_map` of orders, one book per locate. Simple enough to be obviously
 correct; it is what the fast book is compared with.
@@ -114,6 +117,8 @@ Without levels (orders only) 98.5 ns, so about half is the hash of orders and ha
 Transparent huge pages for the heap (`GLIBC_TUNABLES=glibc.malloc.hugetlb=1`): 165.5 ns.
 
 ## 2026-11-17: the order index
+
+Setup `pinned`.
 
 `OrderIndex`, order reference -> `Order` (12 bytes: shares, price, locate, side):
 
@@ -191,6 +196,8 @@ largest had 4,227.
 
 ## 2026-11-18: the fast book
 
+Setup `pinned`.
+
 `FastBook` = `OrderIndex` + `LevelBook`, with the oracle's rules and the same queries.
 
 **Checks.** A differential test applies random `Change`s, errors included but rare and spread
@@ -245,6 +252,8 @@ branches are predicted.
 
 ## 2026-11-18: latency per message
 
+Setup `pinned`.
+
 `bench/latency_book.cpp`: the time of `parse()` (`Translator` and `FastBook::apply` included) for
 every message of a day, read with `rdtsc` between two `lfence`, in a log-linear histogram (buckets
 about 6% wide; pN is the upper bound of the first bucket with more than N% of the messages at or
@@ -271,18 +280,15 @@ Second stage of prefetch, d = 8, ns (GCC; Clang within one bucket except where n
 | 2019-01-30 | all | 40.7 | 61.2 | 156.7 (Clang 143.0) | 340.9 | 736.5 (Clang 818.4) | 197,545 |
 
 Without prefetch (2019-12-30, both compilers): all p50 115.8, p90 184.0, p99 409.1, p99.9 545.5,
-p99.99 3,055.8 ns. The process was pinned to a core but the core was not isolated from the kernel;
-the tail is examined in the next section.
+p99.99 3,055.8 ns. The tail is examined in the next section.
 
 ## 2026-11-22: the latency tail
 
-Same benchmark (prefetch second stage, d = 8, pinned to CPU 2), now also counting what happens to
-the thread during the run (`getrusage`, `/proc/interrupts`) and listing every message over 1 µs
-with its type, stock, time and, for A and F, where its level is. Ryzen 5 7600X, kernel 7.0,
-`HZ=1000`, governor `performance`, boost on.
+Setups `pinned`, then `isolated`. Same benchmark (prefetch second stage, d = 8), now also counting
+what happens to the thread during the run (`getrusage`, `/proc/interrupts`) and listing every
+message over 1 µs with its type, stock, time and, for A and F, where its level is.
 
-**Machine setup -> percentiles** (ns; isolated = kernel parameters `isolcpus=managed_irq,domain,2,8
-nohz_full=2,8 rcu_nocbs=2,8 irqaffinity=0,1,3-7,9-11`, CPU 8 being CPU 2's SMT sibling):
+**Setup -> percentiles** (ns):
 
 | Run | Setup | p50 | p99 | p99.9 | p99.99 | max | timer interrupts | involuntary switches | over 1 µs |
 |---|---|---|---|---|---|---|---|---|---|
@@ -326,6 +332,8 @@ with no cause recorded; the repeat was in line with the table.
 
 ## 2026-11-22: levels without the heap
 
+Setup `isolated`.
+
 The levels took their memory from the heap: two 4 KiB `malloc`s at each R message (2.5-2.7 µs,
 two page faults) and a new `malloc` whenever a side grew past 256 levels during the day. Now all
 of it is taken at construction, in `HugeArray`s (every page touched, huge pages):
@@ -343,7 +351,7 @@ finds no level only confirms it. Growth arena used: 301,568 levels on 2019-12-30
 2019-01-30 (7% and 5%); no stock untrusted. `itch_compare`: 0 differences on both days, GCC and
 Clang.
 
-`bench_book`, ns per message, before and after, interleaved on the isolated core:
+`bench_book`, ns per message, before and after, interleaved:
 
 | | 2019-12-30 GCC | 2019-12-30 Clang | 2019-01-30 GCC | 2019-01-30 Clang |
 |---|---|---|---|---|
@@ -356,7 +364,7 @@ With Clang 18 the first version was 0.3-1.2 ns slower than before: Clang did not
 compiler bug: without a profile it cannot know the call is hot. `[[gnu::always_inline]]` on it
 gives the row above; GCC is the same with or without it.
 
-`latency_book` on the isolated core, before -> after (ranges over GCC and Clang runs; ns unless
+`latency_book`, before -> after (ranges over GCC and Clang runs; ns unless
 noted):
 
 | | page faults in the run | R p50 | over 1 µs | p99.99 | max |
@@ -370,13 +378,15 @@ not examined.
 
 ## 2026-11-22: order index without rehash
 
+Setup `isolated`.
+
 The order index no longer grows. Its capacity and a limit of live orders come from `BookConfig`;
 past the limit `insert` refuses and `FastBook` marks the stock untrusted, as the levels do (the
 spec sets no limit on live orders). The limit is below the capacity, so every probe run ends at
 an empty slot. Positions from `find` now stay valid across inserts.
 
 Without the rehash the size is free, so it was measured (`bench_book`, ns per message,
-interleaved on the isolated core; "rehash" is the previous version, 2^23 slots):
+interleaved; "rehash" is the previous version, 2^23 slots):
 
 | Slots (memory) | 2019-12-30 GCC | 2019-12-30 Clang | 2019-01-30 GCC | 2019-01-30 Clang |
 |---|---|---|---|---|
@@ -394,7 +404,7 @@ loads from DRAM (construction included). Kept: 2^25 slots, limit 2^23 orders (a 
 slots, about 4.4 times the peak live orders); 2^26 adds at most 0.3 ns for twice the memory.
 `itch_compare`: 0 differences on both days, GCC and Clang.
 
-`latency_book` on the isolated core, before -> after (ns):
+`latency_book`, before -> after (ns):
 
 | Run | p99 | p99.9 | p99.99 |
 |---|---|---|---|
@@ -429,6 +439,8 @@ in a thousand reported with a wrong number of shares (found at the first full co
 
 ## 2026-11-23: running out of capacity
 
+Setup `isolated` (load average about 1.7 during the runs).
+
 Nothing grows after construction, so the book can run out of room. That is not an error of the
 feed, and the two resources fail differently:
 
@@ -454,10 +466,8 @@ cores stay idle, so the book has the L3 and the boost to itself.
 
 ## 2026-11-23: the numbers of the README
 
-CPU 2 and its SMT sibling, CPU 8, isolated as above (the program on CPU 2, CPU 8 idle); desktop
-applications closed and background services stopped (automatic updates, snap, docker, cron and
-others); load average 0.2 at the start. Three runs each, interleaved; one `latency_book` run each.
-0 page faults and 0 voluntary context switches in every latency run.
+Setup `quiet`. Three runs each, interleaved; one `latency_book` run each. 0 page faults and 0
+voluntary context switches in every latency run.
 
 | | 2019-12-30 GCC | 2019-12-30 Clang | 2019-01-30 GCC | 2019-01-30 Clang |
 |---|---|---|---|---|
@@ -508,8 +518,8 @@ workload the memory, not the branch predictor, sets the pace.
   part): small expected gain, not tried.
 - Whether D and U that empty a level far from the best are slow the same way (the levels behind it
   move): the message does not carry the price, not measured.
-- Messages over 2 µs on an isolated core: a mix of deep inserts, sides growing past their block
+- Messages over 2 µs in setup `isolated`: a mix of deep inserts, sides growing past their block
   and others, not fully attributed.
-- Some runs on the isolated core have as many voluntary context switches as page faults (9 and
+- Some runs in setup `isolated` have as many voluntary context switches as page faults (9 and
   9, 14 and 14) and a maximum of 160-195 µs; the others have none. Not examined.
 - Latency with only a few stocks' books (the warm-cache case) is not measured.

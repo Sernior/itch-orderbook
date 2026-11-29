@@ -1,7 +1,7 @@
 # Wire: design notes
 
-Notes on `include/itch/wire.hpp`. Measured on 2026-11-10 (Ryzen 5 7600X, GCC 13.3, Clang 18.1,
-`-O3 -march=native`).
+Notes on `include/itch/wire.hpp`. Measured on 2026-11-10, setup `pinned`
+([setups.md](setups.md)).
 
 ## Why `memcpy` + `byteswap`
 

@@ -23,12 +23,9 @@ load the 2-byte length, byteswap it, add it to the position. This chain sets the
 
 ## Measurement conditions
 
-Unless stated otherwise:
+Setup `pinned` ([setups.md](setups.md)) for everything in this file. Unless stated otherwise:
 
-- Ryzen 5 7600X (Zen 4), 30 GB RAM, Linux. GCC 13.3 and Clang 18.1.
-- `-O3 -g -DNDEBUG -march=native`.
-- Process pinned to core 2 with `taskset -c 2`.
-- Variants compared in the same session, interleaved (A, B, A, B, ...), medians reported.
+- Medians of interleaved runs are reported.
 - Data: `12302019.NASDAQ_ITCH50`, 8,251,407,909 bytes, 268,744,780 messages.
 - "Benchmark" means `bench/bench_framer.cpp`: the first 256 MiB of the file (about 7.85 million
   messages), copied into RAM before timing, counting messages by type byte.

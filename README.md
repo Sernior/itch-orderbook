@@ -24,11 +24,12 @@ from them on any message.
 | Differences from the reference book | 0 in 263,241,937 changes | 0 in 363,118,215 changes |
 
 Ryzen 5 7600X, one physical core isolated from the kernel with both its hardware threads (the
-program on one, the other idle), file already in memory; GCC 13.3 and Clang 18.1,
-`-O3 -march=native`; 2026-11-23. One message alone is timed between two fenced reads of the
-time-stamp counter: the interval covers parsing and applying that message only (framing, the loop
-and the prefetch of later messages are outside it) and includes about 15.7 ns of reading the
-clock. Below about 200 ns these times fall on the 10 ns steps of this CPU's counter.
+program on one, the other idle), nothing else running, file already in memory; GCC 13.3 and
+Clang 18.1, `-O3 -march=native`; 2026-11-23 (setup `quiet`, [docs/setups.md](docs/setups.md)).
+One message alone is timed between two fenced reads of the time-stamp counter: the interval covers
+parsing and applying that message only (framing, the loop and the prefetch of later messages are
+outside it) and includes about 15.7 ns of reading the clock. Below about 200 ns these times fall
+on the 10 ns steps of this CPU's counter.
 How each number was measured, and its history: [docs/book.md](docs/book.md).
 
 ## How it works
@@ -128,8 +129,8 @@ taskset -c 2 build/gcc-release/bench/latency_book data/12302019.NASDAQ_ITCH50 ah
 | `gcc-release`, `clang-release` | `-O3 -march=native`, tools and benchmarks |
 | `clang-tidy` | fails on the rules in `.clang-tidy` |
 
-The tests do not need the data. For stable numbers: a physical core isolated from the kernel,
-with its SMT sibling (`isolcpus`, `nohz_full`), the file in memory, nothing else running.
+The tests do not need the data. For stable numbers, the setups the measurements were taken in are
+described in [docs/setups.md](docs/setups.md).
 
 ## Layout
 
@@ -138,7 +139,7 @@ include/itch/   framer, parser, books, configuration (header-only)
 src/            itch_count, itch_check, itch_book, itch_compare
 bench/          Google Benchmark suites, latency_book
 tests/          GoogleTest suites; tests/asm checks generated code
-docs/           design notes and measurements; conventions.md
+docs/           design notes and measurements; setups.md, conventions.md
 scripts/        fetch_data.sh, perf_check.sh
 ```
 
