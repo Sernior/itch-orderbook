@@ -57,9 +57,9 @@ in [docs/book.md](docs/book.md).
 - **Memory sets the pace, not branches.** A day touches about two million live orders spread over
   hundreds of MiB, so most lookups miss the cache. Experiments that removed mispredicted branches
   saved nothing when they cost one more cache line; the design counts cache lines per message.
-- **Prefetch from the future.** The framer knows the next messages before they are applied: their
-  order slots and level headers are requested 8 messages ahead, then the best levels halfway.
-  From about 70 to about 35 ns per message, without changing the order of the messages.
+- **Prefetch from the future.** The memory a message needs is requested eight messages before it
+  is applied: from about 70 to about 35 ns per message. Live, this needs messages waiting in a
+  queue, as in a burst.
 - **The order inside its slot.** An open-addressing table: Fibonacci hashing, linear probing,
   deletion by shifting back (no tombstones). Sized once: 2^25 slots, at most 6% full on these
   days; the shorter probes are worth about 3 ns per message over a quarter full.
@@ -71,8 +71,8 @@ in [docs/book.md](docs/book.md).
   runs out the book says so instead of pausing to allocate.
 - **Distrust instead of crashing.** A malformed message makes the whole feed untrusted, an
   inconsistent one (an unknown order, too many shares) only its stock, a full order table the feed
-  and a full level arena the stock, each with its reason. Untrusted means "no prices", never
-  a wrong price.
+  and a full level arena the stock, each with its reason. Untrusted means "do not use its
+  prices": the book says so, instead of silently giving a wrong one.
 - **Only the specification is a guarantee.** Constraints in the code come from the ITCH
   specification; the two days of data only evaluate designs and choose defaults.
 
