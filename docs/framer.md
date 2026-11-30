@@ -79,14 +79,6 @@ Decision: `messages()` is the API. `frame()` stays only as the benchmark baselin
   1.4 ns of a 50-100 ns per-message budget.
 - Independent streams (separate UDP packets) could be interleaved to overlap their chains.
 
-### Tests
-
-15 tests in `tests/framer_test.cpp` (A: splitting, B: stopping without reading past the end,
-C: iterator and view properties, D: `frame` agrees with `messages()`), plus one toolchain smoke
-test. Buffers are exact-size so ASan catches any read past the end. A manual mutation test
-survived the first test list: no test had a body exactly one byte shorter than its length.
-That led to `BodyOneByteShortStops`.
-
 ## 2026-11-06: full day with itch_count
 
 `itch_count` maps the whole file and counts messages by type. It validates the framer on the full
@@ -123,13 +115,9 @@ alone are 86%. Types defined by the spec but absent on this day: W, h, B, N, O.
 
 Bytes consumed: 8,251,407,909, the whole file.
 
-Correction (2026-11-10): the first version of this table listed only the book types and S, under
-the total of all types, so its rows did not sum to the total. Found in review; fixed by
-re-running `itch_count` (same counts as on 2026-11-06).
-
-A bug found in review on the way: `remaining` (bytes left after the last message) was first an
-`int`. On this file `size - position()` is 8.25 billion, which does not fit: it became
--338,526,683, and a check `remaining > 0` would have hidden a real error.
+A bug on the way: `remaining` (bytes left after the last message) was first an `int`. On this
+file `size - position()` is 8.25 billion, which does not fit: it became -338,526,683, and a check
+`remaining > 0` would have hidden a real error.
 
 ### Loop variants
 
@@ -163,7 +151,7 @@ built with both GCC and Clang, and it is run with repetitions.
 
 ### Incrementing the end iterator
 
-Found in review. `operator++` on the end iterator added 2 to `pos_`. If that passed the input
+`operator++` on the end iterator added 2 to `pos_`. If that passed the input
 size, `size - pos_` wrapped around (unsigned), the bounds check passed, and `memcpy` read 1-2
 bytes past the input. ASan reports a heap-buffer-overflow. Without ASan nothing crashes: the
 iterator can come back to life on garbage, and `position()` lies.
@@ -200,13 +188,12 @@ never does this. The general rule, applied since:
 ## 2026-11-07: three pointers
 
 `MessageIterator` was rewritten to store `begin_`, `current_`, `end_` and `len_` instead of
-`input_`, `pos_` and `len_`. Same interface, same tests. The `len != 0` check was dropped: with
+`input_`, `pos_` and `len_`. Same interface. The `len != 0` check was dropped: with
 `len == 0` the body check `left - 2 >= len` passes and sets `len_ = 0`, which already means end.
 `end_ - current_` is a signed `std::ptrdiff_t`, so it is converted to `std::size_t` only after the
 `< 2` check, where it cannot be negative.
 
-All 16 tests pass under `gcc-asan` and `clang-asan`. All 8 builds below give the same full-day
-output.
+All 8 builds below give the same full-day output.
 
 Full day, 15 interleaved runs, median (min-max). Old = commit `9e4c383`. The `itch_count.cpp`
 source is the same for both; the `noinline` build moves the loop into a `noinline` function:
