@@ -7,7 +7,7 @@
 //   page: no page fault later, while messages are being applied.
 // - Movable, not copyable. Linux only (mmap, madvise).
 //
-// Design history, measurements and rejected alternatives: docs/book.md.
+// Design, measurements and dropped ideas: docs/book.md.
 #pragma once
 
 #include <bit>

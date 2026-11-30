@@ -6,6 +6,8 @@
 // Bad data (data from outside: always checked, also in Release):
 // - known type with the wrong length -> handler.on_malformed(...)
 // - unknown type -> handler.on_unknown(...); the spec says new types may be added.
+//
+// Design, measurements and dropped ideas: docs/parser.md.
 #pragma once
 
 #include "itch/messages.hpp"

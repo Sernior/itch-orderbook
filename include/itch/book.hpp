@@ -10,7 +10,7 @@
 // intact structure (unknown order, shares below zero) makes only that stock untrusted. Untrusted
 // means "no prices until recovered", not "thrown away".
 //
-// Design history, measurements and rejected alternatives: docs/book.md.
+// Design, measurements and dropped ideas: docs/book.md.
 #pragma once
 
 #include "itch/constants.hpp"

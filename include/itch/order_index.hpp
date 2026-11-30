@@ -19,7 +19,7 @@
 // Positions returned by find() stay valid until the next erase (which may move entries); insert
 // never moves one.
 //
-// Design history, measurements and rejected alternatives: docs/book.md.
+// Design, measurements and dropped ideas: docs/book.md.
 #pragma once
 
 #include "itch/book.hpp"

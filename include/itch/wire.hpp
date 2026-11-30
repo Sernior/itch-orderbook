@@ -5,7 +5,7 @@
 // either endianness. Used by the framer for the length prefix and by the parser for fields.
 // The WireUnsigned concept constrains the template parameter to the types that ITCH uses.
 //
-// Rejected alternatives and why: docs/wire.md.
+// Design, measurements and dropped ideas: docs/wire.md.
 #pragma once
 
 #include <bit>

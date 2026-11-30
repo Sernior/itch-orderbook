@@ -12,7 +12,7 @@
 //   the stock is marked untrusted.
 // Both are handled out of the hot path (cold functions).
 //
-// Design history, measurements and rejected alternatives: docs/book.md.
+// Design, measurements and dropped ideas: docs/book.md.
 #pragma once
 
 #include "itch/book.hpp"

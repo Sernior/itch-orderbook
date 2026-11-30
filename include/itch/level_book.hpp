@@ -17,7 +17,7 @@
 //   marks the stock untrusted. Its size comes from configuration; a wrong configuration throws
 //   std::invalid_argument at construction.
 //
-// Design history, measurements and rejected alternatives: docs/book.md.
+// Design, measurements and dropped ideas: docs/book.md.
 #pragma once
 
 #include "itch/book.hpp"

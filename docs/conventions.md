@@ -42,8 +42,8 @@ preset `clang-tidy`) and by the tests; the others by review.
 - Violations of our own contracts: `assert(cond && "message")` plus a death test; no Release cost.
 
 ## Comments and docs
-- Comments describe the current code only. History, dated measurements and rejected alternatives
-  go in `docs/<component>.md`, and the header points there.
+- Comments describe the current code only. The design, its measurements and the dropped ideas go
+  in `docs/<component>.md`, and the header points there.
 
 ## Tests
 - GoogleTest, run under AddressSanitizer + UBSan with `-D_GLIBCXX_ASSERTIONS` (presets `gcc-asan`,

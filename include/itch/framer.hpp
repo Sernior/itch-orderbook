@@ -15,7 +15,7 @@
 // - Our own contract violations (++ on the end iterator) get an assert, no Release check.
 // - baseline::frame() at the bottom is the push version, kept only for the benchmark.
 //
-// History, measurements and rejected alternatives: docs/framer.md.
+// Design, measurements and dropped ideas: docs/framer.md.
 #pragma once
 
 #include "itch/wire.hpp"

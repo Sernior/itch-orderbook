@@ -85,7 +85,7 @@ void BM_MessagesRangeFor(benchmark::State& state) {
 // Known-fast reference for scripts/perf_check.sh: the messages() loop in assembly, so no compiler
 // can change it. The next position is `lea 2(cur, len)` with len as the index register: on Zen 4
 // a three-part lea has 1 cycle of latency through the index and 2 through the base (see
-// docs/framer.md, 2026-11-11). Returns the bytes consumed.
+// docs/framer.md). Returns the bytes consumed.
 std::size_t reference_asm(std::span<std::byte const> in, Counts& counts) {
     std::byte const* cur = in.data();
     std::byte const* const end = in.data() + in.size();

@@ -5,7 +5,7 @@
 // Prefetches of later messages (mode ahead2) are issued outside the timed interval.
 // Raw numbers: the cost of an empty timed interval is printed, not subtracted. On the Ryzen 5
 // 7600X the TSC advances in steps of about 10 ns: single readings (and so the percentiles) are
-// rounded to that step, the means are not (docs/book.md, "Clock resolution").
+// rounded to that step, the means are not (docs/book.md, "Measured").
 // To explain the tail it also prints what happened to the thread during the run (page faults,
 // context switches, the interrupts of its CPU) and can write every message slower than
 // slow_ns to a CSV file: its position, TSC, cycles, type, ITCH timestamp, stock and the number
