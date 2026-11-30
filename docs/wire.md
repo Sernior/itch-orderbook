@@ -30,7 +30,7 @@ issue [#241363][zext-issue], with two pull requests by the author of this reposi
 
 | Idea | Result |
 |---|---|
-| a loop building the value byte by byte (`v = (v << 8) \| byte`): `constexpr`, no endianness branch | Clang: 1 instruction; GCC 13: 1, 10 and 22 instructions for 2, 4 and 8 bytes |
+| a loop building the value byte by byte (`v = (v << 8) \| byte`): `constexpr`, no endianness branch | Clang: 1 instruction at every width. GCC 13: 1 instruction for 2 bytes, 10 for 4 bytes, 22 for 8 bytes |
 | `*reinterpret_cast<T const*>(p)` | undefined behaviour on misaligned fields |
 
 [zext-issue]: https://github.com/llvm/llvm-project/issues/241363
