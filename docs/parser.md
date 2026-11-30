@@ -139,12 +139,3 @@ the time and scaled by perf.)
 
 These numbers describe one day of 2019. The mechanism (an unpredictable type per message) is likely
 general; the proportions are not, so no optimisation here relies on them.
-
-## Open questions
-
-- Reading the next message's position and type before dispatching the current one (or framing a
-  batch first and dispatching it afterwards) should not change how often the type branch is
-  mispredicted, but might lower the cost of each miss: today the work that finds the next type comes
-  after the branch and is thrown away with it. Hypothesis, not measured; to be measured with the
-  book, on the whole pipeline.
-- How the type mix of other days compares.

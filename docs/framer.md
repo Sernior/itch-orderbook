@@ -353,10 +353,3 @@ Once the extra extension is gone, the chain is no longer the limit: something el
 at about 6.3 cycles from cache and 6.8 from RAM (the counter `++counts[type]` is worth about 0.4).
 Stopped here: not identified, and not worth it for the framer. In C++, Clang does fold the address
 into the load for the lookahead form; GCC merges the two `cur + 2 + len` back into one `lea`.
-
-## Open questions
-
-- Why the pointer version is faster and more stable (not the `lea` above: both use the fast form).
-- What holds the loop at about 6.3 cycles per message once the chain is 5 or 6.
-- Whether C++ source can make GCC and Clang drop the second zero-extension (about 11%).
-- Why a page fault maps about 32 pages.

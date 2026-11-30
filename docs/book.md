@@ -506,20 +506,3 @@ difference was not examined.
 Four of these (the counting search, the two branch-free binary searches, the separate key array)
 removed mispredicted branches without saving time, while each extra cache line cost time: on this
 workload the memory, not the branch predictor, sets the pace.
-
-## Open questions
-
-- Why prefetch distances above 16 get slower (more misses in flight than useful is a hypothesis).
-- Why the branch-free binary search does not lower the mispredictions IBS gives to the binary part.
-- Why the counting level search stays slower with Clang even without the gathers.
-- The orders-only benchmark with GCC moved from 32.4 to 37.3 ns when its adapter started calling
-  `reduce()`, while the whole book did not change: not examined.
-- Specializing `apply` per message type (with one call site GCC inlines it and drops the remove
-  part): small expected gain, not tried.
-- Whether D and U that empty a level far from the best are slow the same way (the levels behind it
-  move): the message does not carry the price, not measured.
-- Messages over 2 µs in setup `isolated`: a mix of deep inserts, sides growing past their block
-  and others, not fully attributed.
-- Some runs in setup `isolated` have as many voluntary context switches as page faults (9 and
-  9, 14 and 14) and a maximum of 160-195 µs; the others have none. Not examined.
-- Latency with only a few stocks' books (the warm-cache case) is not measured.
