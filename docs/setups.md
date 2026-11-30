@@ -20,22 +20,16 @@ Not recorded before 2026-11-22: the frequency governor, boost and energy prefere
 
 ## pinned (2026-11-03 to 2026-11-22, afternoon)
 
-The process pinned to CPU 2, nothing else: the kernel schedules other tasks and interrupts on
-that CPU and on its SMT sibling (CPU 8), the timer ticks at 1 kHz, and the desktop and background
-services run on the other cores.
+The process pinned to CPU 2 with `taskset`; nothing isolated.
 
 ## isolated (from 2026-11-22, evening)
 
 `pinned`, with CPU 2 and its SMT sibling CPU 8 taken away from the kernel by the boot parameters
+below; the program runs on CPU 2, CPU 8 stays idle.
 
 ```
 isolcpus=managed_irq,domain,2,8 nohz_full=2,8 rcu_nocbs=2,8 irqaffinity=0,1,3-7,9-11
 ```
-
-(in `GRUB_CMDLINE_LINUX_DEFAULT`, then `update-grub` and a reboot). No other task is scheduled
-on them, device interrupts go to the other CPUs, and with a single task the tick nearly stops.
-The program runs on CPU 2; CPU 8 stays idle. The desktop and background services still run on the
-other cores, as they happen to.
 
 ## quiet (2026-11-23, the numbers of the README)
 
@@ -46,5 +40,4 @@ sudo systemctl stop unattended-upgrades snapd snapd.socket docker docker.socket 
     fwupd cups cups-browsed cron ModemManager bluetooth
 ```
 
-Load average 0.2 at the start. The other cores share the L3 and the memory with CPU 2, so what
-runs on them shows in the results, most in the tail.
+Load average 0.2 at the start.
