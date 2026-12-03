@@ -158,5 +158,4 @@ Coding conventions: [docs/conventions.md](docs/conventions.md).
 
 Copyright (c) 2026 Federico Abrignani. Source-available under the PolyForm Noncommercial License
 1.0.0 (see LICENSE): free for noncommercial purposes, including personal study, research and
-education. Commercial use requires a separate agreement: contact me through GitHub
-(github.com/Sernior).
+education. Commercial use requires a separate agreement: contact me at federico.abrignani@gmail.com.
