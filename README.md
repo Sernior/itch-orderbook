@@ -148,6 +148,11 @@ Coding conventions: [docs/conventions.md](docs/conventions.md).
   (en.algorithmica.org/hpc) and his CppCon 2022 talk on optimizing binary search: the branch-free
   and prefetching searches tried on the price levels, and the way of thinking about memory behind
   many of the experiments.
+- Claude, Anthropic's AI assistant (Claude Opus), used throughout. Under the author's design and
+  review it wrote much of the fast book's code, of the tests and of the benchmarks, and rewrote it
+  several times after reviews and measurements; it ran and recorded the measurements, kept track
+  of the work, and helped rewrite the documents. The framer and the parser were written by the
+  author; the ideas, the decisions and the responsibility for every line are his.
 
 ---
 
